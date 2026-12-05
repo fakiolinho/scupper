@@ -1,0 +1,21 @@
+name: Feature request
+description: Suggest a language, framework or capability
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you're trying to do, and why Scupper doesn't help yet.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What you'd like
+  - type: textarea
+    id: example
+    attributes:
+      label: An example
+      description: For a framework or language, a small example of how code is reached that Scupper should know about.
+      render: text

@@ -1,0 +1,40 @@
+# Changelog
+
+All notable changes to Scupper are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [semantic versioning](https://semver.org/). Before 1.0, minor versions may contain breaking changes, always listed under "Breaking".
+
+## [Unreleased]
+
+### Added
+
+- **`scupper fix`** (M2). Tier A candidates become change sets (at most 15 files and 300 lines, by language and area), applied in private clones as deletion-only edits (files, declarations with their docblocks, `export` keywords, then imports the removal left unused), re-checked by the engine, and verified in Docker against a baseline. Failing sets are split in half and retried. `--branches` pushes verified sets.
+- **Verification on the project's own runtime:** Node from `.nvmrc`/`engines`, PHP from the locked Laravel version or `require.php`.
+- **Documentation site**, contributing guide, security policy, issue and pull request templates.
+
+### Fixed
+
+- **Laravel:** controllers routed only by laravel/ui's `Auth::routes()` are reachable; before, an app calling it could see them reported as unused.
+- **`scupper fix`:** the `node_modules`/`vendor` links in clones could be committed into a patch when `.gitignore` used `node_modules/` (which matches directories only). They're excluded now, and a commit that would add a file is refused.
+
+### Changed
+
+- **Scupper is one Rust binary.** The CLI, evidence, tiers, report and journal moved from Python to Rust, in one Cargo workspace with the engine. Scan results are identical.
+
+### Removed
+
+- The Python package, the knip and PHPStan/shipmonk adapters, `--detectors` and `scupper compare`.
+
+## E4: unused dependencies
+
+- Unused npm, Composer and Python packages, never removed automatically.
+
+## E1: Scupper's own engine
+
+- tree-sitter parsing with Scupper's own index, resolution, framework entry points and reachability, for TS/JS (Vue, Svelte), PHP (Laravel) and Python.
+
+## M1: evidence and tiers
+
+- Text references, Laravel routes and conventions, `vendor/` references, git age, tiers A/B/C and `scupper report`.
+
+## M0: skeleton
+
+- `scupper scan`, the candidate model, journaled runs on Jackline.

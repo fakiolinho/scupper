@@ -6,6 +6,20 @@ scupper [--journal PATH] <command>
 
 `--journal` sets the journal file (default `~/.scupper/journal.db`; `SCUPPER_HOME` moves the whole directory). Errors print `error: ...` and exit with status 2.
 
+## Output
+
+| Option | Default | |
+|---|---|---|
+| `--color auto\|always\|never` | `auto` | Color, the banner and clickable paths: only on a terminal, and not when `NO_COLOR` is set |
+| `--style plain\|boxed` | `plain` | Aligned rows, or tables with rounded borders |
+
+While it works, Scupper shows a live progress line on stderr (each step, a count and percentage where there is one, and the time); finished steps stay on screen with their timing. It appears only in a terminal; `SCUPPER_NO_PROGRESS=1` turns it off.
+
+**Clickable paths** (terminals that support hyperlinks: iTerm2, WezTerm, Ghostty, kitty, VS Code, Windows Terminal, GNOME Terminal):
+
+- for a **local repository**, a path opens the file: in VS Code's or Cursor's terminal, the editor at the line; elsewhere, the file itself. Set `SCUPPER_LINK` to choose, for example `SCUPPER_LINK='idea://open?file={path}&line={line}'`;
+- for a **repository given by URL**, a path opens the file on its host (GitHub, GitLab, Bitbucket) at the scanned commit and line. `scupper report` puts the same links in the Markdown.
+
 ## Repositories by URL
 
 Every command that takes a `PATH` also takes a git URL (`https://...`, `git@host:owner/repo`, `ssh://...`):

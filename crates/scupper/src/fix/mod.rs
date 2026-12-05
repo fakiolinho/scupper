@@ -295,6 +295,8 @@ fn agent(run: &mut Run, cx: &Ctx, sets: Vec<ChangeSet>) -> Result<Vec<Value>, St
     let mut results = Vec::new();
     let err = |e: crate::journal::JournalError| e.to_string();
     while let Some((set, depth)) = queue.pop_front() {
+        let step = format!("Change set {}/{} {}", results.len() + 1, results.len() + queue.len() + 1, set.name);
+        crate::progress::start(format!("{step}: removing"));
         let mut out =
             json!({ "name": set.name, "language": set.language, "depth": depth, "size": set.candidates.len() });
         let applied = run
@@ -341,6 +343,7 @@ fn agent(run: &mut Run, cx: &Ctx, sets: Vec<ChangeSet>) -> Result<Vec<Value>, St
                 let plan = plans.entry(lang.clone()).or_insert_with(|| verify::plan_for(cx.base, &lang)).clone();
                 let Some(plan) = plan else { continue };
                 if !baselines.contains_key(&lang) {
+                    crate::progress::label(format!("{step}: checking the unchanged code first ({lang} baseline)"));
                     let b = run
                         .call(
                             "verify_checkout",
@@ -367,6 +370,7 @@ fn agent(run: &mut Run, cx: &Ctx, sets: Vec<ChangeSet>) -> Result<Vec<Value>, St
                     continue;
                 }
                 evidence.extend(verify::evidence(base).into_iter().map(|e| format!("{lang} {e}")));
+                crate::progress::label(format!("{step}: verifying ({lang})"));
                 let after_v = run
                     .call(
                         "verify_checkout",
@@ -398,6 +402,7 @@ fn agent(run: &mut Run, cx: &Ctx, sets: Vec<ChangeSet>) -> Result<Vec<Value>, St
                 let failure = fixer::Failure { problems: problems.clone(), log_tail: logs.join("\n...\n") };
                 let limits =
                     fixer::Limits { max_turns: 16, max_usd: fx.max_usd_set.min(fx.max_usd_run - cx.spent.get()) };
+                crate::progress::label(format!("{step}: the CI fixer is working on it"));
                 let result = run
                     .call(
                         "run_fixer",
@@ -470,6 +475,8 @@ fn agent(run: &mut Run, cx: &Ctx, sets: Vec<ChangeSet>) -> Result<Vec<Value>, St
             }
         }
         out["status"] = json!(status);
+        crate::progress::label(format!("{step}: {status}"));
+        crate::progress::finish();
         let verified = status.starts_with("verified");
         if verified {
             // The pull request description, written whether or not it's opened, so it can be reviewed.

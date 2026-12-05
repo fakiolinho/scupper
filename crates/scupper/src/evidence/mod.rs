@@ -269,6 +269,7 @@ fn now() -> i64 {
 
 /// Evidence per candidate id.
 pub fn gather(root: &Path, candidates: &[Candidate], config: &Config, laravel_app: bool) -> Map<String, Value> {
+    crate::progress::start("Indexing files for text search");
     let index = TextIndex::new(root);
     let mut history = GitHistory::new(root);
     let routes = if laravel_app { route_usages(root) } else { HashMap::new() };
@@ -278,12 +279,17 @@ pub fn gather(root: &Path, candidates: &[Candidate], config: &Config, laravel_ap
         .filter(|c| c.language == "php" && c.symbol.contains("::"))
         .map(|c| (c.symbol.rsplit("::").next().unwrap_or("").trim_start_matches('$').to_string(), c.kind.clone()))
         .collect();
+    if root.join("vendor").is_dir() && !php_members.is_empty() {
+        crate::progress::start("Reading installed packages (vendor/)");
+    }
     let from_vendor = vendor_references(root, &php_members);
     // References from code that is itself dead don't keep anything alive (SCARF's rule).
     let dead_files: HashSet<String> = candidates.iter().filter(|c| c.kind == "file").map(|c| c.file.clone()).collect();
 
     let mut out = Map::new();
-    for c in candidates {
+    crate::progress::start("Checking evidence");
+    for (i, c) in candidates.iter().enumerate() {
+        crate::progress::set(i, candidates.len());
         let mut ev = Map::new();
         let line = c.line.map(|l| l as usize);
         if let Some(k) = config.kept_by(&c.symbol, &c.file) {
@@ -361,6 +367,8 @@ pub fn gather(root: &Path, candidates: &[Candidate], config: &Config, laravel_ap
         ev.insert("age".into(), age_json);
         out.insert(c.id(), Value::Object(ev));
     }
+    crate::progress::set(candidates.len(), candidates.len());
+    crate::progress::finish();
     out
 }
 

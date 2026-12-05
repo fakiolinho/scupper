@@ -55,7 +55,7 @@ pub fn checkout(url: &str, home: &Path) -> Result<PathBuf, String> {
     let hint =
         "check the URL, and that git can reach it without a prompt (an SSH key, or `gh auth setup-git` for HTTPS)";
     if dir.join(".git").is_dir() {
-        eprintln!("Updating {} ...", dir.display());
+        crate::progress::start(format!("Updating {}", dir.display()));
         git(Some(&dir), &["remote", "set-url", "origin", url])?;
         git(Some(&dir), &["fetch", "--quiet", "--prune", "origin"])
             .map_err(|e| format!("couldn't fetch {url}: {e}\n{hint}"))?;
@@ -66,11 +66,12 @@ pub fn checkout(url: &str, home: &Path) -> Result<PathBuf, String> {
         git(Some(&dir), &["checkout", "--quiet", "--force", "-B", &branch, &head])?;
         git(Some(&dir), &["clean", "--quiet", "-fd"])?; // untracked files; ignored ones (vendor/) stay
     } else {
-        eprintln!("Cloning {url} into {} ...", dir.display());
+        crate::progress::start(format!("Cloning {url}"));
         std::fs::create_dir_all(dir.parent().unwrap()).map_err(|e| e.to_string())?;
         git(None, &["clone", "--quiet", url, &dir.to_string_lossy()])
             .map_err(|e| format!("couldn't clone {url}: {e}\n{hint}"))?;
     }
+    crate::progress::finish();
     install_vendor(&dir);
     Ok(dir)
 }
@@ -81,7 +82,7 @@ fn install_vendor(dir: &Path) {
     if !dir.join("composer.lock").is_file() {
         return;
     }
-    eprintln!("Installing Composer packages (in Docker) so installed packages count as evidence ...");
+    crate::progress::start("Installing Composer packages (Docker) so they count as evidence");
     let out = Command::new("docker")
         .args(["run", "--rm", "-v", &format!("{}:/app", dir.display()), "-w", "/app"])
         .args(["-v", "scupper-cache-composer:/tmp/composer-cache", "-e", "COMPOSER_CACHE_DIR=/tmp/composer-cache"])
@@ -96,6 +97,7 @@ fn install_vendor(dir: &Path) {
             "--quiet",
         ])
         .output();
+    crate::progress::finish();
     match out {
         Ok(o) if o.status.success() => {}
         Ok(o) => eprintln!(

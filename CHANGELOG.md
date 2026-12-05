@@ -6,6 +6,8 @@ All notable changes to Scupper are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- **Pull requests (M4, first part).** `scupper fix --pr` pushes each verified change set to `scupper/<set>` on `origin` and opens a pull request with the GitHub CLI. Every verified set also gets its description in `prs/<set>.md`: what's removed and why each item is dead, the checks before and after, replay and undo. Opening a pull request is journaled as an irreversible step and never overwrites an existing branch.
+
 - **`scupper fix`** (M2). Tier A candidates become change sets (at most 15 files and 300 lines, by language and area), applied in private clones as deletion-only edits (files, declarations with their docblocks, `export` keywords, then imports the removal left unused), re-checked by the engine, and verified in Docker against a baseline. Failing sets are split in half and retried. `--branches` pushes verified sets.
 - **Verification on the project's own runtime:** Node from `.nvmrc`/`engines`, PHP from the locked Laravel version or `require.php`.
 - **Documentation site**, contributing guide, security policy, issue and pull request templates.

@@ -70,4 +70,4 @@ Detectors such as knip, vulture or PHPStan rules list candidates and stop. Turni
 - **A replayable record.** Every scan and fix is a [Jackline](https://github.com/fakiolinho/jackline) run: each step is a granted tool effect under a budget, journaled before and after it runs, and replayable offline.
 
 !!! info "Status"
-    Scupper is pre-1.0. `scan`, `report`, `replay` and `fix` work today; opening pull requests, CI fixers and reviewer agents come next. See the [plan](PLAN.md).
+    Scupper is pre-1.0. `scan`, `report`, `replay` and `fix` (with `--pr` to open pull requests) work today; CI fixers and reviewer agents come next. See the [plan](PLAN.md).

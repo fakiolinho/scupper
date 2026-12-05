@@ -1,7 +1,7 @@
 # FAQ
 
 **Does Scupper change my repository?**
-No. `scan` and `report` only read. `fix` works in clones under `~/.scupper/fixes/` and ends with patches. Only `fix --branches` pushes anything, to `scupper/<set>` branches.
+No. `scan` and `report` only read. `fix` works in clones under `~/.scupper/fixes/` and ends with patches and pull request descriptions. Only `fix --pr` (or `--branches`) pushes anything, to `scupper/<set>` branches.
 
 **Does it use AI?**
 Not yet. Analysis, evidence, removal and verification are all deterministic. Agents come later, for fixing CI failures and independent review, under budgets.

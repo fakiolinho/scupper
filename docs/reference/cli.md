@@ -38,7 +38,8 @@ Remove tier A dead code as deletion-only, verified change sets, in private clone
 | Option | Default | |
 |---|---|---|
 | `--no-verify` | | Skip Docker verification |
-| `--branches` | | Push each verified set to `scupper/<set>` |
+| `--pr` | | Open a pull request per verified set (pushes `scupper/<set>` to `origin`; needs `gh`) |
+| `--branches` | | Push each verified set to a local `scupper/<set>` branch |
 | `--only SET` | | Only these change sets (repeatable) |
 | `--max-files N` | 15 | Most files per change set |
 | `--json` | | Machine-readable output |

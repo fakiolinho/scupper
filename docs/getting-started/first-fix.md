@@ -43,7 +43,7 @@ git apply ~/.scupper/fixes/fix-20261205-174512-4d5e6f/patches/php-app-http-1.pat
 | Option | What it does |
 |---|---|
 | `--no-verify` | Skip Docker. Edits are still deletion-only and re-checked by the engine. |
-| `--fixer` | Let the CI fixer (Claude) try to repair sets that fail verification; it can only restore removed items or delete lines that use removed code. Needs `ANTHROPIC_API_KEY`. `--fixer-model`, `--fixer-budget` (per set, default $0.50) and `--fixer-max` (per run, default $5) tune it. |
+| `--fixer` | Let the CI fixer (Claude) try to repair sets that fail verification; it can only restore removed items or delete lines that use removed code. Needs your own Claude API key (`ANTHROPIC_API_KEY`), billed per token; nothing else in Scupper does. `--fixer-model`, `--fixer-budget` (per set, default $0.50) and `--fixer-max` (per run, default $5) tune it. |
 | `--only <set>` | Only these change sets (repeatable), by name from an earlier run. |
 | `--max-files <n>` | At most `n` files per change set (default 15). |
 | `--pr` | Open a pull request for each verified set: push `scupper/<set>` to the `origin` remote, then `gh pr create` against the current branch. Needs the [GitHub CLI](https://cli.github.com), signed in. |

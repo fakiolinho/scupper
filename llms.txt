@@ -4,6 +4,8 @@
 
 Install: a binary from https://github.com/fakiolinho/scupper/releases/latest (macOS, Linux), or `cargo install --locked scupper` (Rust 1.90+). Needs git; Docker for `scupper fix` verification. The scanned project needs nothing installed.
 
+Needs no account or key, except the optional CI fixer (`fix --fixer`), which calls the Claude API with your own ANTHROPIC_API_KEY. Every command takes a local path or a git URL (cloned under ~/.scupper/remotes/).
+
 ## Commands
 
 - `scupper scan [PATH] [--json] [--tier A|B|C] [--kind KIND] [--limit N]`: candidates with a tier each.

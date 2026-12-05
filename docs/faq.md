@@ -3,6 +3,12 @@
 **Does Scupper change my repository?**
 No. `scan` and `report` only read. `fix` works in clones under `~/.scupper/fixes/` and ends with patches and pull request descriptions. Only `fix --pr` (or `--branches`) pushes anything, to `scupper/<set>` branches.
 
+**Do I need an API key?**
+Only for the optional CI fixer (`scupper fix --fixer`), which calls the Claude API with your own key (`ANTHROPIC_API_KEY`) and is billed per token to your Claude Console account; a Claude subscription doesn't cover it. Everything else needs no key or account. See [Installation](getting-started/installation.md#do-i-need-an-api-key).
+
+**Can I scan a repository without cloning it?**
+Yes: give a git URL instead of a path, `scupper scan https://github.com/acme/shop-api`. Scupper keeps its own clone under `~/.scupper/remotes/` and updates it on every run.
+
 **Does it use AI?**
 Only if you ask. Analysis, evidence, removal and verification are all deterministic. `scupper fix --fixer` adds one agent, the CI fixer (Claude), for sets that fail verification: it can only restore removed items or delete lines that use removed code, its result is proved deletion-only and verified again, and its spend is capped. Independent reviewer agents come later.
 

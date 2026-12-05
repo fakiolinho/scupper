@@ -78,6 +78,8 @@ Each set ends with a patch file and a pull request description (`prs/<set>.md`: 
 
 - **To build:** Rust 1.90 or newer.
 - **To run:** git. Docker for `scupper fix` verification.
+- **No account or API key**, except for the optional CI fixer (`scupper fix --fixer`), the one part that uses AI: it calls the Claude API, which needs your own key (`ANTHROPIC_API_KEY`) and bills per token. Scanning, reports, removal, verification and pull requests run locally without it.
+- **A local checkout or a URL:** every command takes a path or a git URL (`scupper scan https://github.com/acme/shop-api`). URLs are cloned under `~/.scupper/remotes/` with your own git credentials.
 - **Your project doesn't need anything installed.** Two things help: with `vendor/` present, PHP members that installed packages call by name (framework hooks, package options) are recognised; and git history makes tier A possible.
 
 Scupper never writes to the repository it scans. Its journal and work directories live in `~/.scupper` (set `SCUPPER_HOME` to move them).

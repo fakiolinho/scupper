@@ -218,15 +218,44 @@ impl Ctx<'_> {
             Some(p) => format!("{}.{}", self.idx.decls[p].name, name),
             None => name.to_string(),
         };
+        // What removing this declaration deletes: the whole statement, `export` included.
+        let mut span = node;
+        let mut shared = false;
+        if node.kind() == "variable_declarator"
+            && let Some(stmt) = node.parent()
+        {
+            let declarators = named_children(stmt).into_iter().filter(|c| c.kind() == "variable_declarator").count();
+            let mut names = Vec::new();
+            if let Some(n) = field(node, "name") {
+                pattern_names(n, self.src, &mut names);
+            }
+            shared = declarators > 1 || names.len() > 1;
+            span = stmt;
+        }
+        let mut export_kw = None;
+        if let Some(p) = span.parent()
+            && p.kind() == "export_statement"
+            && parent.is_none()
+        {
+            if let Some(decl_node) = field(p, "declaration") {
+                export_kw = Some((p.start_byte() + self.byte_offset, decl_node.start_byte() + self.byte_offset));
+            }
+            span = p;
+        }
+        if kind == DeclKind::ReExport {
+            shared = true;
+        }
+        let start = span.start_byte() + self.byte_offset;
+        let end = span.end_byte() + self.byte_offset;
         self.idx.add_decl(Decl {
             file: self.file,
             name: name.to_string(),
             qual,
             kind,
             line: line(node) + self.line_offset,
-            end_line: walk::end_line(node) + self.line_offset,
-            start_byte: node.start_byte() + self.byte_offset,
-            end_byte: node.end_byte() + self.byte_offset,
+            end_line: walk::end_line(span) + self.line_offset,
+            start_byte: start,
+            end_byte: end,
             parent,
             exported,
             default_export: default,
@@ -234,6 +263,9 @@ impl Ctx<'_> {
             bases: Vec::new(),
             fqn: None,
             members: Vec::new(),
+            shared,
+            export_kw,
+            body_len: 0,
         })
     }
 }

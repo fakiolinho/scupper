@@ -1,5 +1,5 @@
 export function format(n: number): string {
-  return pad(String(n));
+  return pad(String(n)) + SEPARATOR;
 }
 
 function pad(s: string): string {

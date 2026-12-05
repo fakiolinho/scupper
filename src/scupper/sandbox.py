@@ -55,13 +55,25 @@ class DockerSandbox:
     fetch or send anything; installs happen in an explicit step that turns it on.
     """
 
-    def __init__(self, repo: str | Path, image: str, *, network: bool = False, memory: str = "4g"):
+    def __init__(
+        self,
+        repo: str | Path,
+        image: str,
+        *,
+        network: bool = False,
+        memory: str = "4g",
+        env: dict[str, str] | None = None,
+        volumes: dict[str, str] | None = None,
+    ):
         self.repo = Path(repo).resolve()
         if not self.repo.is_dir():
             raise SandboxError(f"not a directory: {self.repo}")
         self.image = image
         self.network = network
         self.memory = memory
+        self.env = env or {}
+        #: Named Docker volumes for package caches, so repeated installs are fast.
+        self.volumes = volumes or {}
 
     def _docker_cmd(self, script: str) -> list[str]:
         return [
@@ -74,6 +86,8 @@ class DockerSandbox:
             self.memory,
             "--security-opt",
             "no-new-privileges",
+            *[a for k, v in self.env.items() for a in ("-e", f"{k}={v}")],
+            *[a for name, path in self.volumes.items() for a in ("-v", f"{name}:{path}")],
             "-v",
             f"{self.repo}:/src:ro",
             "-w",

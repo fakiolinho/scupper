@@ -1,11 +1,13 @@
 //! scupper-engine: Scupper's own dead-code analysis.
 //!
 //!     scupper-engine analyse <repo> [--lang ts,php,py]
+//!     scupper-engine unused-imports <repo> <file>...
 //!
 //! Prints JSON: the candidates (what's unreachable from every entry point),
 //! statistics and warnings. Never writes anything.
 
 mod deps;
+mod imports;
 mod lang;
 mod model;
 mod reach;
@@ -20,7 +22,9 @@ use crate::model::*;
 use crate::reach::Reach;
 
 fn usage() -> ! {
-    eprintln!("usage: scupper-engine analyse <repo> [--lang ts,php,py]");
+    eprintln!(
+        "usage: scupper-engine analyse <repo> [--lang ts,php,py]\n       scupper-engine unused-imports <repo> <file>..."
+    );
     std::process::exit(2);
 }
 
@@ -28,6 +32,14 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--version") {
         println!("scupper-engine {}", env!("CARGO_PKG_VERSION"));
+        return;
+    }
+    if args.first().map(String::as_str) == Some("unused-imports") && args.len() >= 2 {
+        let Ok(root) = PathBuf::from(&args[1]).canonicalize() else {
+            eprintln!("error: not a directory: {}", args[1]);
+            std::process::exit(2);
+        };
+        println!("{}", serde_json::to_string_pretty(&imports::unused_imports(&root, &args[2..])).unwrap());
         return;
     }
     if args.first().map(String::as_str) != Some("analyse") || args.len() < 2 {
@@ -179,6 +191,16 @@ fn overridden(idx: &Index, fqn: &std::collections::HashMap<String, Vec<usize>>, 
 
 fn candidates(idx: &Index, reach: &mut Reach) -> Vec<Value> {
     let mut out = Vec::new();
+    // Python: dead members per class, so a removal never leaves an empty class body.
+    let mut dead_members: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+    for (id, d) in idx.decls.iter().enumerate() {
+        if let Some(p) = d.parent
+            && !reach.live_decl[id]
+            && reach.live_decl[p]
+        {
+            *dead_members.entry(p).or_default() += 1;
+        }
+    }
     let mut fqn: std::collections::HashMap<String, Vec<usize>> = std::collections::HashMap::new();
     for (id, d) in idx.decls.iter().enumerate() {
         if let Some(q) = &d.fqn {
@@ -203,7 +225,7 @@ fn candidates(idx: &Index, reach: &mut Reach) -> Vec<Value> {
             "file": file.path,
             "line": Value::Null,
             "reason": "no entry point reaches this file",
-            "details": { "lines": file.lines, "declares": decls, "parse_errors": file.parse_errors },
+            "details": { "lines": file.lines, "declares": decls, "parse_errors": file.parse_errors, "removal": "file" },
         }));
     }
     for (id, d) in idx.decls.iter().enumerate() {
@@ -216,7 +238,18 @@ fn candidates(idx: &Index, reach: &mut Reach) -> Vec<Value> {
             Lang::Ts | Lang::Py => format!("{}#{}", file.path, d.qual),
             Lang::Php => d.qual.clone(),
         };
+        let empties_class = file.lang == Lang::Py
+            && d.parent.is_some_and(|p| dead_members.get(&p).copied().unwrap_or(0) >= idx.decls[p].body_len);
+        let removal = if d.shared {
+            "none: shares its statement with other declarations"
+        } else if empties_class {
+            "none: would leave an empty class body"
+        } else {
+            "declaration"
+        };
         let details = json!({
+            "removal": removal,
+            "export_keyword_span": d.export_kw.map(|(s, e)| vec![s, e]),
             "overrides": overridden(idx, &fqn, d),
             "lines": d.end_line + 1 - d.line,
             "end_line": d.end_line,
@@ -254,7 +287,10 @@ fn candidates(idx: &Index, reach: &mut Reach) -> Vec<Value> {
             };
             out.push(candidate(kind, reason));
         } else if exported_ts && !reach.ext_used[id] && !reach.public_file[d.file] && !d.default_export {
-            out.push(candidate(export_kind, "exported, but only used inside its own file (the `export` is unused)"));
+            let mut c = candidate(export_kind, "exported, but only used inside its own file (the `export` is unused)");
+            c["details"]["removal"] =
+                json!(if d.export_kw.is_some() { "export_keyword" } else { "none: not a plain `export` statement" });
+            out.push(c);
         }
     }
     out

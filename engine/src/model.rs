@@ -75,6 +75,13 @@ pub struct Decl {
     /// PHP: the fully qualified name of a class or function.
     pub fqn: Option<String>,
     pub members: Vec<usize>,
+    /// The span is shared with other declarations (`const a = 1, b = 2`,
+    /// `public $a, $b;`, promoted constructor parameters): not removable alone.
+    pub shared: bool,
+    /// TS: the `export ` keyword's byte range, for "only used in its own file".
+    pub export_kw: Option<(usize, usize)>,
+    /// Class-like: how many statements its body has (Python bodies can't be empty).
+    pub body_len: usize,
 }
 
 #[derive(Clone, Debug)]

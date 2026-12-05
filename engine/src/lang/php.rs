@@ -260,6 +260,9 @@ impl Ctx<'_> {
             bases: Vec::new(),
             fqn,
             members: Vec::new(),
+            shared: false,
+            export_kw: None,
+            body_len: 0,
         })
     }
 }
@@ -428,17 +431,21 @@ fn member(cx: &mut Ctx, node: Node, class: usize) {
                         && let Some(var) = field(p, "name")
                     {
                         let pname = text(var, cx.src).trim_start_matches('$').to_string();
-                        cx.decl(p, &pname, DeclKind::Property, Some(class));
+                        let d = cx.decl(p, &pname, DeclKind::Property, Some(class));
+                        // Removing it would change the constructor's signature.
+                        cx.idx.decls[d].shared = true;
                     }
                 }
             }
             collect(cx, node, Some(m));
         }
         "property_declaration" => {
+            let elements = named_children(node).into_iter().filter(|e| e.kind() == "property_element").count();
             for el in named_children(node).into_iter().filter(|e| e.kind() == "property_element") {
                 if let Some(var) = field(el, "name") {
                     let pname = text(var, cx.src).trim_start_matches('$').to_string();
                     let p = cx.decl(node, &pname, DeclKind::Property, Some(class));
+                    cx.idx.decls[p].shared = elements > 1;
                     collect(cx, el, Some(p));
                 }
             }
@@ -447,9 +454,11 @@ fn member(cx: &mut Ctx, node: Node, class: usize) {
             }
         }
         "const_declaration" => {
+            let elements = named_children(node).into_iter().filter(|e| e.kind() == "const_element").count();
             for el in named_children(node).into_iter().filter(|e| e.kind() == "const_element") {
                 if let Some(n) = named_children(el).into_iter().find(|n| n.kind() == "name") {
                     let c = cx.decl(node, text(n, cx.src), DeclKind::Constant, Some(class));
+                    cx.idx.decls[c].shared = elements > 1;
                     collect(cx, el, Some(c));
                 }
             }

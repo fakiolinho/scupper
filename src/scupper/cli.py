@@ -235,6 +235,52 @@ def cmd_compare(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_fix(args: argparse.Namespace) -> int:
+    from .fix import fix
+
+    result = asyncio.run(
+        fix(
+            args.path,
+            args.journal,
+            verify_changes=not args.no_verify,
+            branches=args.branches,
+            only=args.only,
+            max_files=args.max_files,
+        )
+    )
+    if args.json:
+        print(json.dumps(result.to_dict(), indent=2, ensure_ascii=False, default=str))
+        return 0
+    print(f"Fixed {result.scan.root} at {result.head[:10]} (run {result.run_id}, {result.seconds:.0f}s)")
+    print(f"  work: {result.workdir}")
+    print(f"  scan: {result.scan.run_id}: {len(result.scan.in_tier('A'))} tier A candidates")
+    for lang, base in result.baselines.items():
+        checks = (
+            ", ".join(f"{k} {'ok' if v else 'FAILS'}" for k, v in base.get("checks", {}).items()) or "none"
+        )
+        print(f"  baseline {lang}: install {'ok' if base.get('install_ok') else 'FAILS'}; {checks}")
+    print()
+    if not result.sets:
+        print("No change sets: nothing in tier A that the editor can remove.")
+    for s in result.sets:
+        edit = s.get("edit") or {}
+        stat = edit.get("shortstat") or ""
+        print(f"  {s['name']:<32} {s['status']}")
+        if stat:
+            print(f"  {'':<32} {stat}")
+        if edit.get("patch"):
+            print(f"  {'':<32} {edit['patch']}")
+        if s.get("branch"):
+            print(f"  {'':<32} branch {s['branch']['branch']}")
+    if result.skipped:
+        reasons = Counter(s["why"] for s in result.skipped)
+        print(f"\nNot removed automatically ({len(result.skipped)}):")
+        for why, n in reasons.most_common():
+            print(f"  {n} × {why}")
+    failed = [s for s in result.sets if str(s.get("status", "")).startswith("failed")]
+    return 1 if failed and not any(s.get("status") == "verified" for s in result.sets) else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="scupper", description="Find dead code, and remove it with proof.")
     parser.add_argument("--version", action="version", version=f"scupper {__version__}")
@@ -269,6 +315,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("path", nargs="?", default=".")
     p.add_argument("--json", action="store_true", help="machine-readable output")
     p.set_defaults(fn=cmd_compare)
+    p = sub.add_parser("fix", help="remove tier A dead code: verified change sets, as patches (or branches)")
+    p.add_argument("path", nargs="?", default=".")
+    p.add_argument("--no-verify", action="store_true", help="skip the Docker build/test verification")
+    p.add_argument("--branches", action="store_true", help="push each verified set to a scupper/<set> branch")
+    p.add_argument("--only", action="append", help="only this change set (repeatable)")
+    p.add_argument("--max-files", type=int, default=15, help="files per change set (default 15)")
+    p.add_argument("--json", action="store_true", help="machine-readable output")
+    p.set_defaults(fn=cmd_fix)
     sub.add_parser("doctor", help="check runtimes and tools").set_defaults(fn=cmd_doctor)
 
     args = parser.parse_args(argv)

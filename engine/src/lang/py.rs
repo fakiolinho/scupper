@@ -127,6 +127,9 @@ impl Ctx<'_> {
             bases: Vec::new(),
             fqn: None,
             members: Vec::new(),
+            shared: false,
+            export_kw: None,
+            body_len: 0,
         })
     }
 
@@ -315,6 +318,7 @@ fn definition(cx: &mut Ctx, node: Node, parent: Option<usize>, outer: Option<Nod
             collect(cx, args, Some(d));
         }
         if let Some(body) = field(node, "body") {
+            cx.idx.decls[d].body_len = named_children(body).into_iter().filter(|s| s.kind() != "comment").count();
             for stmt in named_children(body) {
                 match stmt.kind() {
                     "function_definition" => {

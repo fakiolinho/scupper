@@ -134,6 +134,28 @@ impl Project {
     }
 }
 
+/// The npm package a bare import specifier names: `lodash/get` -> `lodash`, `@vue/shared/x` -> `@vue/shared`.
+pub fn package_of(spec: &str) -> Option<String> {
+    let spec = spec.strip_prefix("node:").map(|_| "").unwrap_or(spec);
+    if spec.is_empty()
+        || spec.starts_with(['.', '/', '~', '#', '$'])
+        || spec.starts_with("@/")
+        || spec.starts_with("@@/")
+        || spec.starts_with("virtual:")
+        || spec.contains(':')
+    {
+        return None;
+    }
+    let mut parts = spec.split('/');
+    let first = parts.next()?;
+    if first.starts_with('@') {
+        let second = parts.next()?;
+        Some(format!("{first}/{second}"))
+    } else {
+        Some(first.to_string())
+    }
+}
+
 fn find_module(idx: &Index, base: &str) -> Option<usize> {
     let mut tries = vec![base.to_string()];
     for e in EXTENSIONS {
@@ -175,6 +197,11 @@ impl Ctx<'_> {
 
     fn import(&mut self, owner: Option<usize>, spec: &str, what: ImportWhat) {
         let target = self.project.resolve(self.idx, &self.path, spec);
+        if target.is_none()
+            && let Some(p) = package_of(spec)
+        {
+            self.use_(owner, UseKind::Package(p));
+        }
         self.use_(owner, UseKind::Import(target, what));
     }
 
@@ -342,6 +369,11 @@ fn export_statement(cx: &mut Ctx, node: Node) {
     if let Some(source) = field(node, "source") {
         let spec = string_value(source, cx.src);
         let target = cx.project.resolve(cx.idx, &cx.path, &spec);
+        if target.is_none()
+            && let Some(p) = package_of(&spec)
+        {
+            cx.use_(None, UseKind::Package(p));
+        }
         let clause = named_children(node).into_iter().find(|c| c.kind() == "export_clause");
         let ns = named_children(node).into_iter().find(|c| c.kind() == "namespace_export");
         if let Some(clause) = clause {

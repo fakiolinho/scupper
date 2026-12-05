@@ -139,6 +139,9 @@ impl Ctx<'_> {
     fn import_module(&mut self, owner: Option<usize>, dotted: &str) {
         // `import a.b.c` runs a, a.b and a.b.c.
         let parts: Vec<&str> = dotted.split('.').collect();
+        if !self.idx.py_modules.contains_key(parts[0]) {
+            self.use_(owner, UseKind::Package(parts[0].to_string()));
+        }
         for cut in 1..=parts.len() {
             if let Some(&f) = self.idx.py_modules.get(&parts[..cut].join(".")) {
                 self.use_(owner, UseKind::Import(Some(f), ImportWhat::Module));
@@ -423,9 +426,11 @@ fn collect(cx: &mut Ctx, node: Node, owner: Option<usize>) {
                 if dotted_re.is_match(v) {
                     cx.use_(owner, UseKind::Dotted(v.replace(':', ".")));
                 } else if !v.is_empty() && v.len() < 80 && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-                    // getattr(obj, "name"), signal names, callbacks named by string.
+                    // getattr(obj, "name"), signal names, callbacks named by string,
+                    // and apps named in settings (INSTALLED_APPS = ["rest_framework"]).
                     cx.use_(owner, UseKind::Member(v.to_string()));
                     cx.use_(owner, UseKind::Name(v.to_string()));
+                    cx.use_(owner, UseKind::Package(v.to_string()));
                 }
             }
             _ => {}

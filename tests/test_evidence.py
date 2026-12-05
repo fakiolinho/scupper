@@ -360,6 +360,19 @@ def test_report_has_a_summary_and_one_section_per_tier():
     assert "1 × named in other files (text reference)" in md
 
 
+def test_dependencies_only_dead_code_uses_go_with_that_code():
+    dep = cand(
+        language="py",
+        kind="dependency",
+        symbol="pyyaml",
+        file="pyproject.toml",
+        line=5,
+        details={"only_dead_code": True},
+    )
+    a = assess(dep, OLD, config_mod.Config())
+    assert a.tier == "B" and "remove it together with that code" in a.reasons[0]
+
+
 def test_engine_rules_overrides_and_parse_errors():
     implementer = cand(details={"overrides": ["App\\Contracts\\Pay::refund"]})
     a = assess(implementer, OLD, config_mod.Config())

@@ -95,6 +95,9 @@ async def test_the_engine_on_the_python_fixture(tmp_path, monkeypatch):
     assert result.errors == [], result.errors
     found = sorted((c.kind, c.symbol) for c in result.candidates)
     assert found == [
+        ("dependency", "pyyaml"),
+        ("dependency", "requests"),
+        ("dev_dependency", "black"),
         ("file", "src/shop/orphan.py"),
         ("function", "src/shop/pricing.py#discount"),
         ("function", "src/shop/tasks.py#never_sent"),

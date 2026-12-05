@@ -14,7 +14,7 @@ On top of finding dead code, it does what detectors don't:
 
 Every step runs inside [Jackline](https://github.com/fakiolinho/jackline), which enforces three things: model spend per PR is capped, the agent can only delete code, and every PR links a replayable record of how it was made.
 
-> **Status: E1 (own engine, scan and report).** Scupper finds candidates with its own engine, checks the evidence and gives each one a confidence tier. Nothing is removed yet. See [docs/PLAN.md](docs/PLAN.md) for the roadmap, and [docs/E1-findings.md](docs/E1-findings.md) for results on real repositories.
+> **Status: E4 (own engine with unused dependencies, scan and report).** Scupper finds candidates with its own engine, checks the evidence and gives each one a confidence tier. Nothing is removed yet. See [docs/PLAN.md](docs/PLAN.md) for the roadmap, and [docs/E1-findings.md](docs/E1-findings.md) and [docs/E4-findings.md](docs/E4-findings.md) for results on real repositories.
 
 ## Quick start
 
@@ -71,7 +71,7 @@ Scupper never writes to the repository it scans. Its journal and cache live in `
 | `export`, `type` | unused exports and types, and exports only used in their own file | — | — |
 | `function`, `class`, `variable` | unused non-exported declarations | unused functions and classes in a used file | unused functions and classes |
 | `method`, `property`, `constant`, `enum_member` | unused class members | unused members and enum cases | unused methods |
-| `dependency`, `dev_dependency` | legacy detectors only (engine: E4) | — | — |
+| `dependency`, `dev_dependency` | unused npm packages | unused Composer packages (needs `vendor/`) | unused PyPI packages (pyproject, requirements) |
 
 A candidate is what a detector reports, **not** proof that the code is safe to delete.
 

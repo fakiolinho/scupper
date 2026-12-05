@@ -8,6 +8,8 @@ class Billing
 
     public function charge()
     {
+        (new \GuzzleHttp\Client())->post('/charge');
+
         return self::RATE;
     }
 

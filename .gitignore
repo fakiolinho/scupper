@@ -1,11 +1,3 @@
-__pycache__/
-*.pyc
-.venv/
-.pytest_cache/
-.ruff_cache/
-dist/
-build/
-*.egg-info/
 .scupper/
 .idea/
-engine/target/
+target/

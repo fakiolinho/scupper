@@ -1,0 +1,18 @@
+[workspace]
+resolver = "3"
+members = ["crates/scupper-engine", "crates/scupper"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/fakiolinho/scupper"
+homepage = "https://fakiolinho.github.io/scupper/"
+rust-version = "1.85"
+
+[workspace.dependencies]
+scupper-engine = { path = "crates/scupper-engine", version = "0.1.0" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 4

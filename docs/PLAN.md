@@ -2,11 +2,11 @@
 
 > Working name. A scupper is the opening in a ship's side that drains water off the deck; it fits next to Jackline. Alternatives if the name is taken: Bilge, Deadwood, Prune.
 >
-> Status: M0, M1, E1 and E4 done (5 December 2026). Scupper has scan, evidence, tiers and a report, and its own Rust engine for TS/JS, PHP and Python is the default detector. Results: [M0-findings.md](M0-findings.md), [M1-findings.md](M1-findings.md), [E1-findings.md](E1-findings.md), [E4-findings.md](E4-findings.md).
+> Status: M0, M1, E1, E4 and M2 done (5 December 2026). Scupper is a single Rust binary: scan, evidence, tiers and a report on its own engine for TS/JS, PHP and Python, and `scupper fix`, which removes tier A as deletion-only change sets verified in Docker. Results: [M0-findings.md](M0-findings.md), [M1-findings.md](M1-findings.md), [E1-findings.md](E1-findings.md), [E4-findings.md](E4-findings.md), [M2-findings.md](M2-findings.md).
 >
 > **Direction, decided 5 December 2026:**
 > - Scupper is a **free, open-source tool**, not a business. There is no pricing, no paid tier and no sales.
-> - It does **not depend on other tools' analysis**: knip and PHPStan/shipmonk are replaced by Scupper's own engine ([ENGINE.md](ENGINE.md)). They stay available as an optional cross-check while the engine catches up, and are then removed.
+> - It does **not depend on other tools' analysis**: knip and PHPStan/shipmonk were replaced by Scupper's own engine ([ENGINE.md](ENGINE.md)) and have been removed.
 
 ## 1. In one paragraph
 
@@ -175,35 +175,22 @@ The PR is opened on a `scupper/*` branch. Its contents are what makes it fast to
 ### 6.1 Components
 
 ```
-scupper/
-  cli/                 # `scupper scan | plan | run | report`
-  core/
-    candidates.py      # normalised candidate + evidence model
-    tiers.py           # confidence scoring
-    changesets.py      # grouping
-    pipeline.py        # stage orchestration, one Jackline run per change set
-    sandbox.py         # Docker build/test runner
-    git.py, pr.py      # branches, GitHub PRs (gh / GitHub API)
-  adapters/
-    engine/            # own analysis: tree-sitter parse, index, resolve, reachability (see ENGINE.md)
-      ts/ php/         # per-language indexers and resolvers
-      frameworks/      # entry-point plugins: nuxt, next, vue, vite, laravel, test runners, tooling
-  agents/
-    planner.py remover.py fixers/ reviewers/
-  policy/
-    scupper_policy.py  # Jackline capabilities, budgets, approval rules
-  evidence/
-    text_search.py git_history.py runtime/{laravel_logs,sentry,posthog}.py
-  eval/
-    corpus/ seeded/    # benchmark repos with planted dead code
+crates/
+  scupper-engine/        # own analysis: tree-sitter parse, index, resolve, reachability (see ENGINE.md)
+    src/lang/{ts,php,py}  # per-language indexers and resolvers, framework entry points
+    src/imports.rs        # unused-import detection (for cleanup after removal)
+  scupper/               # the CLI binary
+    src/candidate.rs      # normalised candidate model
+    src/evidence/         # text search, git history, Laravel routes, vendor references
+    src/tiers.rs          # confidence scoring
+    src/journal.rs        # Jackline runs: granted tools, budgets, journal, replay
+    src/scan.rs report.rs
+    src/fix/              # plan (change sets), edit (deletion-only), verify (Docker)
+  later: agents (planner, fixers, reviewers), PRs, runtime evidence
 ```
 
-- **Core language: Python.** Jackline's Python SDK is the most complete. The orchestration is I/O-bound, so Python's speed doesn't matter.
-- **Language sidecars.** Each ecosystem's own tooling does its edits:
-  - TS: a small Node process using ts-morph, called over JSON-RPC.
-  - PHP: a small PHP process using nikic/php-parser and Rector.
-
-  We never edit code with regexes.
+- **Core language: Rust** (changed 5 December 2026; the plan first said Python). One binary with no runtime to install, the engine linked in, and Jackline's Rust kernel used directly.
+- **Edits:** deterministic deletions of the engine's tree-sitter spans (whole files, declarations, `export` keywords, then orphaned imports), each checked to be deletion-only. We never edit code with regexes, and no ecosystem tooling is needed.
 - **Models:** Claude through Jackline's Anthropic adapter.
   - Planner and remover: Claude Sonnet 5.5.
   - Reviewers: Claude Haiku 5.5, plus one stronger-model reviewer for "truly unreachable".
@@ -321,7 +308,8 @@ The engine milestones come first, because removal (M2) needs the engine's exact 
 Settled:
 - **Purpose:** free and open source (MIT).
 - **Analysis:** our own engine, with no third-party detectors at runtime. tree-sitter is used for parsing only.
-- **Repo:** private at `fakiolinho/scupper` until it's ready to publish.
+- **Repo:** public at `fakiolinho/scupper`.
+- **Language:** Rust for everything (engine and CLI).
 
 Open:
 1. **Name:** Scupper (working), or one of the alternatives. Check npm, PyPI and GitHub before publishing.

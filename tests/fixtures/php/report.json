@@ -1,0 +1,52 @@
+{
+  "totals": { "errors": 0, "file_errors": 5 },
+  "files": {
+    "/repo/app/Services/Billing.php": {
+      "errors": 3,
+      "messages": [
+        {
+          "message": "Unused App\\Services\\Billing::refund",
+          "line": 42,
+          "ignorable": true,
+          "identifier": "shipmonk.deadMethod"
+        },
+        {
+          "message": "Property App\\Services\\Billing::$client is never read",
+          "line": 12,
+          "ignorable": true,
+          "identifier": "shipmonk.deadProperty.neverRead"
+        },
+        {
+          "message": "Function env_or_fail not found.",
+          "line": 50,
+          "ignorable": true,
+          "identifier": "function.notFound"
+        }
+      ]
+    },
+    "/repo/app/Enums/Status.php (in context of class App\\Enums\\Status)": {
+      "errors": 1,
+      "messages": [
+        {
+          "message": "Unused App\\Enums\\Status::Archived",
+          "line": 9,
+          "ignorable": true,
+          "identifier": "shipmonk.deadEnumCase",
+          "tip": "Only used in tests"
+        }
+      ]
+    },
+    "/repo/tests/Feature/BillingTest.php": {
+      "errors": 1,
+      "messages": [
+        {
+          "message": "Unused Tests\\Feature\\BillingTest::helper",
+          "line": 30,
+          "ignorable": true,
+          "identifier": "shipmonk.deadMethod"
+        }
+      ]
+    }
+  },
+  "errors": []
+}

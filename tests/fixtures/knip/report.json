@@ -1,0 +1,30 @@
+{
+  "issues": [
+    {
+      "file": "package.json",
+      "owners": [],
+      "dependencies": [{ "name": "left-pad", "line": 6, "col": 6, "pos": 101 }],
+      "devDependencies": [{ "name": "typescript-eslint", "line": 9, "col": 6, "pos": 160 }],
+      "unlisted": [],
+      "files": [],
+      "exports": []
+    },
+    {
+      "file": "src/orphan.ts",
+      "owners": [],
+      "files": [{ "name": "src/orphan.ts" }],
+      "exports": [],
+      "types": []
+    },
+    {
+      "file": "src/greet.ts",
+      "owners": [],
+      "files": [],
+      "exports": [{ "name": "farewell", "line": 6, "col": 17, "pos": 98 }],
+      "types": [{ "name": "Unused", "line": 10, "col": 13, "pos": 170 }],
+      "enumMembers": [{ "name": "Old", "namespace": "Colour", "line": 12, "col": 3, "pos": 200 }],
+      "duplicates": [[{ "name": "greet" }, { "name": "default" }]],
+      "unresolved": [{ "name": "./missing.ts", "line": 1, "col": 1, "pos": 0 }]
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "name": "ts-app",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "dependencies": {
+    "left-pad": "1.3.0"
+  }
+}

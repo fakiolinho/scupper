@@ -229,6 +229,8 @@ fn agent(run: &mut Run, cx: &Ctx, sets: Vec<ChangeSet>) -> Result<Vec<Value>, St
         } else if cx.opts.verify {
             let mut problems: Vec<String> = Vec::new();
             let mut proven = false;
+            let mut evidence: Vec<String> = Vec::new();
+            let mut no_checks = false;
             let langs: std::collections::BTreeSet<String> = set.candidates.iter().map(|c| c.language.clone()).collect();
             for lang in langs {
                 let plan = plans.entry(lang.clone()).or_insert_with(|| verify::plan_for(cx.base, &lang)).clone();
@@ -253,9 +255,13 @@ fn agent(run: &mut Run, cx: &Ctx, sets: Vec<ChangeSet>) -> Result<Vec<Value>, St
                     "checks": base.checks,
                     "log_tail": if base.install_ok { String::new() } else { base.log_tail.chars().rev().take(1500).collect::<Vec<_>>().into_iter().rev().collect() },
                 });
+                if plan.checks.is_empty() {
+                    no_checks = true;
+                }
                 if !verify::comparable(base) {
                     continue;
                 }
+                evidence.extend(base.checks.iter().filter(|(_, ok)| **ok).map(|(n, _)| format!("{lang} {n}")));
                 let after_v = run
                     .call(
                         "verify_checkout",
@@ -293,13 +299,15 @@ fn agent(run: &mut Run, cx: &Ctx, sets: Vec<ChangeSet>) -> Result<Vec<Value>, St
                     status.push_str(" (split in two and retried)");
                 }
             } else if proven {
-                status = "verified".into();
+                status = format!("verified ({})", evidence.join(", "));
+            } else if no_checks {
+                status = "unverified: the project defines no build, type-check or test commands (the engine re-check passed)".into();
             } else {
                 status = "unverified: the baseline had no passing checks to compare against".into();
             }
         }
         out["status"] = json!(status);
-        if cx.opts.branches && status == "verified" {
+        if cx.opts.branches && status.starts_with("verified") {
             let branch = format!("scupper/{}", set.name);
             out["branch"] = run
                 .call(

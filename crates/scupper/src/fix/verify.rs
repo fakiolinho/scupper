@@ -21,6 +21,9 @@ const MARK: &str = "__SCUPPER_CHECK__";
 pub struct Plan {
     pub language: String,
     pub image: String,
+    /// Run the install in this image instead (then the checks in `image`, on the same files).
+    #[serde(default)]
+    pub install_image: Option<String>,
     pub install: String,
     /// Check name -> command, in order.
     pub checks: Vec<(String, String)>,
@@ -97,11 +100,43 @@ pub fn ts_plan(root: &Path) -> Option<Plan> {
     Some(Plan {
         language: "ts".into(),
         image: format!("node:{}-bookworm", node_major(root, &pkg)),
+        install_image: None,
         install: install.into(),
         checks,
         env: map(&[("CI", "true"), ("NODE_OPTIONS", "--max-old-space-size=3072")]),
         caches: map(&[("scupper-cache-npm", "/root/.npm"), ("scupper-cache-yarn", "/usr/local/share/.cache/yarn")]),
     })
+}
+
+/// The PHP version a project runs on: from the locked Laravel version, else the
+/// highest base version in `require.php` (`^7.3|^8.0` -> 8.0), else 8.3.
+/// Running an old app on the newest PHP fails on deprecations, not on our edits.
+pub fn php_version(composer: &Value, lock: &Value) -> String {
+    let laravel = lock
+        .get("packages")
+        .and_then(Value::as_array)
+        .and_then(|ps| ps.iter().find(|p| p["name"] == "laravel/framework"))
+        .and_then(|p| p["version"].as_str())
+        .and_then(|v| DIGITS.find(v))
+        .and_then(|m| m.as_str().parse::<u32>().ok());
+    if let Some(major) = laravel {
+        return match major {
+            0..=7 => "7.4",
+            8 => "8.0",
+            9 => "8.1",
+            10 => "8.2",
+            11 => "8.3",
+            _ => "8.4",
+        }
+        .into();
+    }
+    let constraint = composer.pointer("/require/php").and_then(Value::as_str).unwrap_or("");
+    static BASE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\d+)\.(\d+)").unwrap());
+    BASE.captures_iter(constraint)
+        .filter_map(|c| Some((c[1].parse::<u32>().ok()?, c[2].parse::<u32>().ok()?)))
+        .max()
+        .map(|(a, b)| if (a, b) < (7, 4) { "7.4".to_string() } else { format!("{a}.{b}") })
+        .unwrap_or_else(|| "8.3".into())
 }
 
 pub fn php_plan(root: &Path) -> Option<Plan> {
@@ -119,10 +154,13 @@ pub fn php_plan(root: &Path) -> Option<Plan> {
         format!("find {dirs} -name '*.php' -not -path '*/vendor/*' -print0 | xargs -0 -n1 -P4 php -l >/dev/null"),
     )];
     if requires("laravel/framework") {
+        // Booting and listing routes are separate checks: an app whose routes need
+        // secrets (a service with a required API key) still proves it boots.
         checks.push((
-            "artisan".into(),
-            "cp -n .env.example .env 2>/dev/null; php artisan key:generate --force >/dev/null && php artisan route:list >/dev/null && php artisan config:cache >/dev/null".into(),
+            "artisan-boot".into(),
+            "cp -n .env.example .env 2>/dev/null; php artisan key:generate --force >/dev/null && php artisan list >/dev/null".into(),
         ));
+        checks.push(("artisan-routes".into(), "php artisan route:list >/dev/null".into()));
     }
     if root.join("phpunit.xml").exists() || root.join("phpunit.xml.dist").exists() {
         let runner = if requires("pestphp/pest") { "vendor/bin/pest" } else { "vendor/bin/phpunit" };
@@ -130,7 +168,9 @@ pub fn php_plan(root: &Path) -> Option<Plan> {
     }
     Some(Plan {
         language: "php".into(),
-        image: "composer:2".into(),
+        image: format!("php:{}-cli", php_version(&composer, &read_json(&root.join("composer.lock")))),
+        // Composer's own image installs; the checks run on the project's PHP version.
+        install_image: Some("composer:2".into()),
         install: "composer install --no-interaction --no-progress --ignore-platform-reqs --no-scripts".into(),
         checks,
         env: map(&[("COMPOSER_CACHE_DIR", "/tmp/composer-cache"), ("APP_ENV", "testing")]),
@@ -162,6 +202,7 @@ pub fn py_plan(root: &Path) -> Option<Plan> {
     Some(Plan {
         language: "py".into(),
         image: "python:3.12-slim".into(),
+        install_image: None,
         install,
         checks,
         env: BTreeMap::new(),
@@ -179,22 +220,34 @@ pub fn plan_for(root: &Path, language: &str) -> Option<Plan> {
 }
 
 /// The shell script the container runs: install, then each check, with markers to parse.
-pub fn script(plan: &Plan) -> String {
-    let mut lines = vec![
+fn install_script(plan: &Plan) -> String {
+    [
         // Links to the original repo's node_modules/vendor (used for scanning) aren't valid in here.
         "for d in node_modules vendor .venv; do [ -L \"$d\" ] && rm -f \"$d\"; done".to_string(),
         format!(
             "( {} ) > /tmp/install.log 2>&1; echo \"{MARK} install $?\"; tail -n 30 /tmp/install.log",
             plan.install
         ),
-    ];
-    for (name, cmd) in &plan.checks {
-        lines.push(format!(
-            "( {cmd} ) > /tmp/{name}.log 2>&1; rc=$?; echo \"{MARK} {name} $rc\"; [ $rc -ne 0 ] && tail -n 40 /tmp/{name}.log"
-        ));
-    }
+    ]
+    .join("\n")
+}
+
+fn checks_script(plan: &Plan) -> String {
+    let mut lines: Vec<String> = plan
+        .checks
+        .iter()
+        .map(|(name, cmd)| {
+            format!(
+                "( {cmd} ) > /tmp/{name}.log 2>&1; rc=$?; echo \"{MARK} {name} $rc\"; [ $rc -ne 0 ] && tail -n 40 /tmp/{name}.log"
+            )
+        })
+        .collect();
     lines.push("true".into());
     lines.join("\n")
+}
+
+pub fn script(plan: &Plan) -> String {
+    format!("{}\n{}", install_script(plan), checks_script(plan))
 }
 
 /// Parse a container's output into an outcome.
@@ -212,8 +265,14 @@ pub fn parse(plan: &Plan, output: &str, timed_out: bool) -> Outcome {
     }
 }
 
-/// Run a plan against a private copy of `checkout` in Docker (the checkout is mounted read-only).
-pub fn run(checkout: &Path, plan: &Plan, timeout: Duration) -> Result<Outcome, String> {
+/// One `docker run`, killed after `timeout`. Returns its output and whether it timed out.
+fn docker(
+    plan: &Plan,
+    image: &str,
+    mounts: &[String],
+    script: &str,
+    timeout: Duration,
+) -> Result<(String, bool), String> {
     let mut cmd = Command::new("docker");
     cmd.args(["run", "--rm", "--network", "bridge", "--memory", "6g", "--security-opt", "no-new-privileges"]);
     for (k, v) in &plan.env {
@@ -222,9 +281,10 @@ pub fn run(checkout: &Path, plan: &Plan, timeout: Duration) -> Result<Outcome, S
     for (name, path) in &plan.caches {
         cmd.args(["-v", &format!("{name}:{path}")]);
     }
-    let src = checkout.canonicalize().map_err(|e| e.to_string())?;
-    cmd.args(["-v", &format!("{}:/src:ro", src.display()), "-w", "/work", &plan.image, "sh", "-c"]);
-    cmd.arg(format!("mkdir -p /work && cp -a /src/. /work/ && {}", script(plan)));
+    for m in mounts {
+        cmd.args(["-v", m]);
+    }
+    cmd.args(["-w", "/work", image, "sh", "-c", script]);
     let child = cmd
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -233,17 +293,53 @@ pub fn run(checkout: &Path, plan: &Plan, timeout: Duration) -> Result<Outcome, S
     let id = child.id();
     let waiter = std::thread::spawn(move || child.wait_with_output());
     let start = std::time::Instant::now();
+    let mut timed_out = false;
     while !waiter.is_finished() {
         if start.elapsed() > timeout {
             let _ = Command::new("kill").arg(id.to_string()).status();
-            let out = waiter.join().map_err(|_| "docker run panicked".to_string())?.map_err(|e| e.to_string())?;
-            return Ok(parse(plan, &String::from_utf8_lossy(&out.stdout), true));
+            timed_out = true;
+            break;
         }
         std::thread::sleep(Duration::from_millis(200));
     }
     let out = waiter.join().map_err(|_| "docker run panicked".to_string())?.map_err(|e| e.to_string())?;
-    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-    Ok(parse(plan, &text, false))
+    Ok((format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)), timed_out))
+}
+
+/// Run a plan against a private copy of `checkout` in Docker (the checkout is mounted read-only).
+pub fn run(checkout: &Path, plan: &Plan, timeout: Duration) -> Result<Outcome, String> {
+    let src = checkout.canonicalize().map_err(|e| e.to_string())?;
+    let src_mount = format!("{}:/src:ro", src.display());
+    let copy = "mkdir -p /work && cp -a /src/. /work/";
+    let Some(install_image) = &plan.install_image else {
+        let (text, timed_out) =
+            docker(plan, &plan.image, &[src_mount], &format!("{copy} && {}", script(plan)), timeout)?;
+        return Ok(parse(plan, &text, timed_out));
+    };
+    // Two containers on one work volume: install, then the checks.
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let volume = format!("scupper-work-{}-{nanos}", std::process::id());
+    let work = format!("{volume}:/work");
+    let started = std::time::Instant::now();
+    let result = (|| {
+        let (mut text, timed_out) = docker(
+            plan,
+            install_image,
+            &[src_mount, work.clone()],
+            &format!("{copy} && {}", install_script(plan)),
+            timeout,
+        )?;
+        if !timed_out {
+            let left = timeout.saturating_sub(started.elapsed());
+            let (checks, timed_out) =
+                docker(plan, &plan.image, std::slice::from_ref(&work), &checks_script(plan), left)?;
+            text.push_str(&checks);
+            return Ok(parse(plan, &text, timed_out));
+        }
+        Ok(parse(plan, &text, true))
+    })();
+    let _ = Command::new("docker").args(["volume", "rm", "-f", &volume]).output();
+    result
 }
 
 /// Did anything that worked on the baseline stop working?
@@ -273,6 +369,7 @@ mod tests {
         Plan {
             language: "php".into(),
             image: "composer:2".into(),
+            install_image: None,
             install: "composer install".into(),
             checks: vec![("php-lint".into(), "true".into()), ("test".into(), "vendor/bin/phpunit".into())],
             env: BTreeMap::new(),
@@ -294,6 +391,18 @@ mod tests {
         // A failed install still leaves lint as evidence.
         let lint_only = parse(&p, &format!("{MARK} install 1\n{MARK} php-lint 0\n{MARK} test 1\n"), false);
         assert!(comparable(&lint_only));
+    }
+
+    #[test]
+    fn php_runs_on_the_projects_own_version() {
+        let lock = |v: &str| serde_json::json!({"packages": [{"name": "laravel/framework", "version": v}]});
+        let none = Value::Null;
+        assert_eq!(php_version(&none, &lock("v8.83.27")), "8.0");
+        assert_eq!(php_version(&none, &lock("v11.9.0")), "8.3");
+        let c = |r: &str| serde_json::json!({"require": {"php": r}});
+        assert_eq!(php_version(&c("^7.3|^8.0"), &none), "8.0");
+        assert_eq!(php_version(&c(">=7.1"), &none), "7.4");
+        assert_eq!(php_version(&none, &none), "8.3");
     }
 
     #[test]

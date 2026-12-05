@@ -238,7 +238,7 @@ fn render_fix(r: &fix::FixResult) {
     for s in &r.sets {
         let name = s["name"].as_str().unwrap_or("");
         let status = s["status"].as_str().unwrap_or("");
-        let mark = if status == "verified" {
+        let mark = if status.starts_with("verified") {
             "✔"
         } else if status.starts_with("failed") {
             "✖"

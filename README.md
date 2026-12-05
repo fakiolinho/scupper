@@ -18,7 +18,7 @@ Every step runs inside [Jackline](https://github.com/fakiolinho/jackline): each 
 
 Scupper is a single Rust binary. Nothing else to install: no Node, PHP or Python, and your project doesn't need its dependencies installed. Docker is only needed to verify removals.
 
-> **Status: M2 (removal).** `scupper scan` finds candidates and gives each one a confidence tier; `scupper fix` removes tier A candidates as small, deletion-only change sets in private clones and verifies each one in Docker. Opening pull requests comes next. See [docs/PLAN.md](docs/PLAN.md) for the roadmap and the `docs/*-findings.md` files for results on real repositories.
+> **Status: M2 done, M4 started (pull requests).** `scupper scan` finds candidates and gives each one a confidence tier; `scupper fix` removes tier A candidates as small, deletion-only change sets in private clones, verifies each one in Docker, and with `--pr` opens a pull request for each. See [docs/PLAN.md](docs/PLAN.md) for the roadmap and the `docs/*-findings.md` files for results on real repositories.
 
 **Documentation: [fakiolinho.github.io/scupper](https://fakiolinho.github.io/scupper/)**
 
@@ -68,9 +68,9 @@ Useful `scan` options:
 1. **Plan.** Candidates are grouped by language and area (the first two directories), at most 15 files and 300 lines per set, keeping each file's candidates together.
 2. **Edit.** Each set is applied in its own clone under `~/.scupper/fixes/<run>/`. The edit is deterministic and deletion-only: whole files, whole declarations (with their docblock, comments and decorators), or just an `export` keyword, plus imports the removal left unused. Scupper checks that the result is a strict subsequence of the original text, so nothing is ever added or rewritten.
 3. **Re-check.** The engine runs again on the edited clone: it must parse cleanly and no longer report the removed code.
-4. **Verify.** In Docker, against a baseline of the untouched code: install, then type check, build and tests (TS/JS); lint, `artisan` and PHPUnit or Pest (PHP); compile and pytest (Python). A set passes if every check that passed on the baseline still passes. A failing set is split in half and retried.
+4. **Verify.** In Docker, against a baseline of the untouched code: install, then type check, build and tests (TS/JS); lint, `artisan` and PHPUnit or Pest (PHP); compile and pytest (Python). A set passes if every check that passed on the baseline still passes. A failing set can first go to the optional CI fixer (`--fixer`, Claude), which can only restore removed items or delete lines that use removed code; otherwise it's split in half and retried.
 
-Each set ends with a patch file. Your repository is never written to. `--branches` pushes each verified set to a `scupper/<set>` branch; `--no-verify` skips Docker; `--only <set>` reruns chosen sets.
+Each set ends with a patch file and a pull request description (`prs/<set>.md`: what's removed and why, the checks before and after, replay and undo). Your repository is never written to. `--pr` opens a pull request per verified set (pushing `scupper/<set>` to `origin`, through the GitHub CLI); `--no-verify` skips Docker; `--only <set>` reruns chosen sets.
 
 ## What it needs
 

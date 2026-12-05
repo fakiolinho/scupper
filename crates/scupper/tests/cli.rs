@@ -134,3 +134,22 @@ fn fix_never_commits_the_linked_dependency_directories() {
         assert!(!patch.contains("node_modules"), "{patch}");
     }
 }
+
+#[test]
+fn typed_calls_to_other_classes_dont_count_as_text_references() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let root = repo("php", tmp.path());
+    let r = json(&scupper(&home, &["scan", root.to_str().unwrap(), "--json"]));
+    let archive = r["candidates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["symbol"] == "App\\Reports\\Mailer::archive")
+        .expect("Mailer::archive is a candidate");
+    // `$this->archive()` in Reports.php matches the text search, but the engine knows it's Reports::archive.
+    let explained = archive["details"]["explained_refs"].as_array().unwrap();
+    assert!(explained.iter().any(|e| e.as_str().unwrap().starts_with("app/Reports/Reports.php:")), "{archive}");
+    assert_eq!(archive["evidence"]["text_ref_count"], 0, "{archive}");
+    assert_eq!(archive["tier"], "A", "{archive}");
+}

@@ -43,10 +43,20 @@ git apply ~/.scupper/fixes/fix-20261205-174512-4d5e6f/patches/php-app-http-1.pat
 | Option | What it does |
 |---|---|
 | `--no-verify` | Skip Docker. Edits are still deletion-only and re-checked by the engine. |
+| `--fixer` | Let the CI fixer (Claude) try to repair sets that fail verification; it can only restore removed items or delete lines that use removed code. Needs `ANTHROPIC_API_KEY`. `--fixer-model`, `--fixer-budget` (per set, default $0.50) and `--fixer-max` (per run, default $5) tune it. |
 | `--only <set>` | Only these change sets (repeatable), by name from an earlier run. |
 | `--max-files <n>` | At most `n` files per change set (default 15). |
-| `--branches` | Push each verified set to a `scupper/<set>` branch of the repository's remote. |
+| `--pr` | Open a pull request for each verified set: push `scupper/<set>` to the `origin` remote, then `gh pr create` against the current branch. Needs the [GitHub CLI](https://cli.github.com), signed in. |
+| `--branches` | Push each verified set to a local `scupper/<set>` branch instead. |
 | `--json` | Everything as JSON, including each set's baseline and checks. |
 
-!!! warning "`--branches` pushes"
-    `--branches` is the one step that changes something outside your machine. It's journaled as an irreversible effect.
+## Pull requests
+
+Every verified set gets a pull request description in `prs/<set>.md`, whether or not you open it: what's removed and why each item is dead, the checks before and after, how to replay the analysis and how to undo. Read one before using `--pr`.
+
+```bash
+scupper fix path/to/repo --pr
+```
+
+!!! warning "`--pr` publishes"
+    `--pr` pushes branches to your remote and opens pull requests: the one step that changes something outside your machine. Each is journaled as an irreversible effect, only verified sets get one, and an existing `scupper/<set>` branch is never overwritten.

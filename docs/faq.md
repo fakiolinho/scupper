@@ -1,13 +1,13 @@
 # FAQ
 
 **Does Scupper change my repository?**
-No. `scan` and `report` only read. `fix` works in clones under `~/.scupper/fixes/` and ends with patches. Only `fix --branches` pushes anything, to `scupper/<set>` branches.
+No. `scan` and `report` only read. `fix` works in clones under `~/.scupper/fixes/` and ends with patches and pull request descriptions. Only `fix --pr` (or `--branches`) pushes anything, to `scupper/<set>` branches.
 
 **Does it use AI?**
-Not yet. Analysis, evidence, removal and verification are all deterministic. Agents come later, for fixing CI failures and independent review, under budgets.
+Only if you ask. Analysis, evidence, removal and verification are all deterministic. `scupper fix --fixer` adds one agent, the CI fixer (Claude), for sets that fail verification: it can only restore removed items or delete lines that use removed code, its result is proved deletion-only and verified again, and its spend is capped. Independent reviewer agents come later.
 
 **Does it send my code anywhere?**
-No. Everything runs locally. Verification runs your project's install and test commands in Docker, which download packages the way your CI does.
+No, unless you use `--fixer`: then the failing set's diff, the failure log and the files the fixer reads are sent to the Claude API. Everything else runs locally. Verification runs your project's install and test commands in Docker, which download packages the way your CI does.
 
 **Why does nothing reach tier A?**
 Usually missing git history (a shallow clone), so ages are unknown, or code changed in the last 30 days. Check the reasons in `scupper scan --tier B`.

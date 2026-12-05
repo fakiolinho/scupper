@@ -23,6 +23,11 @@ pub struct Reach<'a> {
     /// PHP classes named by live code (lowercase FQNs, resolved or not).
     pub php_classes: HashSet<String>,
     member_pool: HashSet<String>,
+    /// `(class, member name)` reached by a typed access: alive once the class is.
+    typed_pool: HashSet<(usize, String)>,
+    /// PHP class-likes: project parents (bases, interfaces, traits) and children.
+    parents: HashMap<usize, Vec<usize>>,
+    children: HashMap<usize, Vec<usize>>,
     module_files: HashSet<usize>,
     queue: VecDeque<Work>,
     uses_of_decl: Vec<Vec<(usize, usize)>>,
@@ -71,8 +76,28 @@ impl<'a> Reach<'a> {
                 }
             }
         }
+        let mut parents: HashMap<usize, Vec<usize>> = HashMap::new();
+        let mut children: HashMap<usize, Vec<usize>> = HashMap::new();
+        for (id, d) in idx.decls.iter().enumerate() {
+            if !d.kind.is_class_like() || idx.files[d.file].lang != Lang::Php {
+                continue;
+            }
+            for b in &d.bases {
+                if let Base::Fqn(q) = b {
+                    for &t in fqn.get(&q.trim_start_matches('\\').to_lowercase()).map(Vec::as_slice).unwrap_or(&[]) {
+                        if idx.decls[t].kind.is_class_like() && t != id {
+                            parents.entry(id).or_default().push(t);
+                            children.entry(t).or_default().push(id);
+                        }
+                    }
+                }
+            }
+        }
         Reach {
             idx,
+            typed_pool: HashSet::new(),
+            parents,
+            children,
             live_file: vec![false; idx.files.len()],
             live_decl: vec![false; idx.decls.len()],
             ext_used: vec![false; idx.decls.len()],
@@ -163,7 +188,11 @@ impl<'a> Reach<'a> {
             let external = self.is_external_rooted(d);
             for &m in &decl.members {
                 let member = &idx.decls[m];
-                if external || member.keep.is_some() || self.member_pool.contains(&member.name) {
+                if external
+                    || member.keep.is_some()
+                    || self.member_pool.contains(&member.name)
+                    || self.typed_pool.contains(&(d, member.name.clone()))
+                {
                     self.decl(m, false);
                 }
             }
@@ -218,6 +247,20 @@ impl<'a> Reach<'a> {
                 }
             }
             UseKind::Member(n) => self.member(&n),
+            UseKind::TypedMember { class, name, .. } => match self.typed_targets(&class, &name) {
+                Some(classes) => {
+                    for c in classes {
+                        if self.typed_pool.insert((c, name.clone())) && self.live_decl[c] {
+                            for &m in &self.idx.decls[c].members.clone() {
+                                if self.idx.decls[m].name == name {
+                                    self.decl(m, false);
+                                }
+                            }
+                        }
+                    }
+                }
+                None => self.member(&name),
+            },
             UseKind::Package(p) => {
                 self.packages.insert((self.idx.files[f].lang, p));
             }
@@ -261,6 +304,43 @@ impl<'a> Reach<'a> {
                 }
             }
         }
+    }
+
+    /// The classes a typed access `class::name` can reach: the class, its subclasses (which
+    /// may override the member), and all their ancestors and traits (which may declare it).
+    /// `None` when it isn't certain: the class isn't one project class, or nothing in the
+    /// hierarchy declares the name (then `__call`/`__get` may forward it anywhere).
+    pub fn typed_targets(&self, class: &str, name: &str) -> Option<Vec<usize>> {
+        let targets: Vec<usize> = self
+            .fqn
+            .get(&class.trim_start_matches('\\').to_lowercase())
+            .map(|v| v.iter().copied().filter(|&t| self.idx.decls[t].kind.is_class_like()).collect())
+            .unwrap_or_default();
+        let [t] = targets.as_slice() else { return None };
+        let mut down = vec![*t];
+        let mut seen: HashSet<usize> = HashSet::from([*t]);
+        while let Some(c) = down.pop() {
+            for &k in self.children.get(&c).map(Vec::as_slice).unwrap_or(&[]) {
+                if seen.insert(k) {
+                    down.push(k);
+                }
+            }
+        }
+        let mut up: Vec<usize> = seen.iter().copied().collect();
+        while let Some(c) = up.pop() {
+            for &p in self.parents.get(&c).map(Vec::as_slice).unwrap_or(&[]) {
+                if seen.insert(p) {
+                    up.push(p);
+                }
+            }
+        }
+        let declared = seen.iter().any(|&c| self.idx.decls[c].members.iter().any(|&m| self.idx.decls[m].name == name));
+        if !declared {
+            return None;
+        }
+        let mut out: Vec<usize> = seen.into_iter().collect();
+        out.sort();
+        Some(out)
     }
 
     fn module_import(&mut self, t: usize) {

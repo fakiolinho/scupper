@@ -37,4 +37,11 @@ Each run clones the repository (`git clone --shared`) into `~/.scupper/fixes/<ru
 
 ## When a set fails
 
-A set that fails verification is split in half and each half is tried again, down to two levels. One bad candidate doesn't block the rest.
+With `--fixer`, a set that fails verification first goes to the **CI fixer**, an agent (Claude) that reads the failure and can only make the change smaller or remove more:
+
+- **restore** one removed item (for example the constant a lint rule now misses);
+- **delete whole lines that mention removed code** (a test of a removed function, a stale reference). Lines that don't mention a removed item can't be deleted, and the fixer is told never to delete a test just because it fails.
+
+It can read files and search, but it has no way to write or rewrite code. Its result is checked like any edit (deletion-only against the original, the engine re-check) and verified again; if anything fails, it's discarded. Spend is capped per set (`--fixer-budget`, default $0.50) and per run (`--fixer-max`, default $5), and each fixer run is journaled with what it did and spent.
+
+If the fixer can't save it, the set is split in half and each half is tried again, down to two levels. One bad candidate doesn't block the rest.

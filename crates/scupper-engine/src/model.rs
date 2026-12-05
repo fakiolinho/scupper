@@ -106,6 +106,10 @@ pub enum UseKind {
     Name(String),
     /// A member access by name: `->x`, `::x`, `.x`, or a string naming one.
     Member(String),
+    /// PHP: a member access whose receiver's class is certain (`$this->x`, `self::x`,
+    /// `Foo::x`, a typed parameter). Reaches that class's hierarchy only; falls back
+    /// to `Member` when the hierarchy doesn't declare the name (`__call` may forward it).
+    TypedMember { class: String, name: String, line: usize },
     /// A PHP class by fully qualified name.
     Class(String),
     /// A PHP class by short name only (route strings, Blade templates).

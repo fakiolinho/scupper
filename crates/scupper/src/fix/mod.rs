@@ -10,13 +10,17 @@
 //! 4. re-run the engine: what was removed must be gone, with no new parse errors;
 //! 5. verify in Docker against a baseline of the unmodified code; a failing set
 //!    is split in half (twice at most) to save the parts that pass;
-//! 6. with `--branches`, push each verified set to `scupper/<set>` in your
-//!    repository. That's the only write to it.
+//! 6. write a pull request description for each verified set (`prs/<set>.md`);
+//! 7. with `--pr`, push each verified set to `scupper/<set>` on the repository's
+//!    `origin` remote and open a pull request; with `--branches`, push it to a
+//!    local branch instead. Those are the only writes outside the work directory.
 //!
 //! The whole run is a Jackline run: each step is a scoped, budgeted, journaled tool.
 
 pub mod edit;
+pub mod fixer;
 pub mod plan;
+pub mod pr;
 pub mod verify;
 
 use std::path::{Path, PathBuf};
@@ -31,13 +35,25 @@ use crate::journal::{Budget, Run};
 use crate::scan::{self, ScanResult};
 use plan::ChangeSet;
 
-pub const TOOLS: &[&str] = &["apply_change_set", "engine_recheck", "verify_checkout", "create_branch"];
+pub const TOOLS: &[&str] =
+    &["apply_change_set", "engine_recheck", "verify_checkout", "run_fixer", "create_branch", "open_pull_request"];
 
 pub struct Options {
     pub verify: bool,
     pub branches: bool,
+    /// Open a pull request for each verified set (pushes to the `origin` remote).
+    pub pr: bool,
     pub only: Vec<String>,
     pub max_files: usize,
+    /// Let the CI fixer try to repair sets that fail verification.
+    pub fixer: Option<FixerOptions>,
+}
+
+pub struct FixerOptions {
+    pub model: String,
+    /// Most to spend on one change set, and on the whole run (USD).
+    pub max_usd_set: f64,
+    pub max_usd_run: f64,
 }
 
 pub struct FixResult {
@@ -184,6 +200,74 @@ fn parse_errors(engine: &Value) -> u64 {
         .unwrap_or(0)
 }
 
+/// After the fixer: commit its result onto the set, prove it's still only deletions of the
+/// base, re-check with the engine and verify again. Returns the problems left and the checks.
+#[allow(clippy::too_many_arguments)]
+fn recheck_fixed(
+    run: &mut Run,
+    cx: &Ctx,
+    checkout: &Path,
+    set: &ChangeSet,
+    removed: &[Candidate],
+    result: &Value,
+    plans: &std::collections::BTreeMap<String, Option<verify::Plan>>,
+    baselines: &std::collections::BTreeMap<String, verify::Outcome>,
+) -> Result<(Vec<String>, Value), String> {
+    git(checkout, &["add", "-A"])?;
+    let staged = git(checkout, &["diff", "--cached", "--name-status", "HEAD~1"])?;
+    for line in staged.lines() {
+        let (status, path) = line.split_once('\t').unwrap_or((line, ""));
+        match status.chars().next() {
+            Some('D') => {}
+            Some('M') => {
+                let old = Command::new("git")
+                    .args(["show", &format!("HEAD~1:{path}")])
+                    .current_dir(checkout)
+                    .output()
+                    .map_err(|e| e.to_string())?
+                    .stdout;
+                let new = std::fs::read(checkout.join(path)).map_err(|e| e.to_string())?;
+                edit::check_deletion_only(&old, &new).map_err(|e| format!("{path}: {e}"))?;
+            }
+            _ => return Err(format!("the fixer's result adds a file: {line}")),
+        }
+    }
+    git(
+        checkout,
+        &["-c", "user.name=Scupper", "-c", "user.email=scupper@localhost", "commit", "-q", "--amend", "--no-edit"],
+    )?;
+    let kept: Vec<Candidate> = removed
+        .iter()
+        .filter(|c| !result["restored"].as_array().is_some_and(|r| r.iter().any(|id| id == &json!(c.id()))))
+        .cloned()
+        .collect();
+    let recheck = engine_recheck(checkout, &kept, cx.parse_errors);
+    if recheck["ok"] != true {
+        return Ok((vec!["the engine re-check failed after the fixer".into()], json!({ "recheck": recheck })));
+    }
+    let mut problems = Vec::new();
+    let mut checks = serde_json::Map::new();
+    let langs: std::collections::BTreeSet<String> = set.candidates.iter().map(|c| c.language.clone()).collect();
+    for lang in langs {
+        let (Some(Some(plan)), Some(base)) = (plans.get(&lang), baselines.get(&lang)) else { continue };
+        if !verify::comparable(base) {
+            continue;
+        }
+        let after_v = run
+            .call("verify_checkout", EffectClass::ReadOnly, json!({ "checkout": checkout, "plan": plan }), || {
+                verify::run(checkout, plan, Duration::from_secs(3600)).map(|o| serde_json::to_value(o).unwrap())
+            })
+            .map_err(|e| e.to_string())?;
+        let after: verify::Outcome = serde_json::from_value(after_v).map_err(|e| e.to_string())?;
+        problems.extend(verify::judge(base, &after));
+        checks.insert(lang, json!(after.checks));
+    }
+    // Keep the patch in step with the amended commit.
+    let patch = cx.workdir.join("patches").join(format!("{}.patch", set.name));
+    std::fs::write(&patch, git(checkout, &["format-patch", "-1", "--stdout"])? + "\n").map_err(|e| e.to_string())?;
+    Ok((problems, Value::Object(checks)))
+}
+
 fn create_branch(repo: &Path, checkout: &Path, branch: &str) -> Result<Value, String> {
     if git(repo, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")]).is_ok() {
         return Err(format!("branch {branch} already exists in {}", repo.display()));
@@ -193,6 +277,10 @@ fn create_branch(repo: &Path, checkout: &Path, branch: &str) -> Result<Value, St
 }
 
 struct Ctx<'a> {
+    /// What the fixer has spent so far in this run (USD).
+    spent: std::cell::Cell<f64>,
+    run_id: &'a str,
+    scan: &'a ScanResult,
     base: &'a Path,
     origin: &'a Path,
     workdir: &'a Path,
@@ -247,6 +335,7 @@ fn agent(run: &mut Run, cx: &Ctx, sets: Vec<ChangeSet>) -> Result<Vec<Value>, St
             let mut proven = false;
             let mut evidence: Vec<String> = Vec::new();
             let mut no_checks = false;
+            let mut logs: Vec<String> = Vec::new();
             let langs: std::collections::BTreeSet<String> = set.candidates.iter().map(|c| c.language.clone()).collect();
             for lang in langs {
                 let plan = plans.entry(lang.clone()).or_insert_with(|| verify::plan_for(cx.base, &lang)).clone();
@@ -292,8 +381,66 @@ fn agent(run: &mut Run, cx: &Ctx, sets: Vec<ChangeSet>) -> Result<Vec<Value>, St
                 let after: verify::Outcome = serde_json::from_value(after_v).map_err(|e| e.to_string())?;
                 let why = verify::judge(base, &after);
                 out["verify"][&lang] = json!({ "ok": why.is_empty(), "problems": why, "checks": after.checks, "log_tail": if why.is_empty() { String::new() } else { after.log_tail.clone() } });
+                if !why.is_empty() {
+                    logs.push(after.log_tail.clone());
+                }
                 problems.extend(why);
                 proven = true;
+            }
+            // The CI fixer gets one try before the set is split (original sets only).
+            if !problems.is_empty()
+                && depth == 0
+                && let Some(fx) = &cx.opts.fixer
+                && cx.spent.get() < fx.max_usd_run
+            {
+                let removed: Vec<Candidate> =
+                    set.candidates.iter().filter(|c| removed_ids.contains(&c.id().as_str())).cloned().collect();
+                let failure = fixer::Failure { problems: problems.clone(), log_tail: logs.join("\n...\n") };
+                let limits =
+                    fixer::Limits { max_turns: 16, max_usd: fx.max_usd_set.min(fx.max_usd_run - cx.spent.get()) };
+                let result = run
+                    .call(
+                        "run_fixer",
+                        EffectClass::Idempotent,
+                        json!({ "set": set.name, "model": fx.model, "problems": problems }),
+                        || {
+                            let mut model = fixer::Anthropic::from_env()?;
+                            fixer::repair(&mut model, &fx.model, &checkout, &removed, &failure, &limits)
+                        },
+                    )
+                    .map_err(err)?;
+                cx.spent.set(cx.spent.get() + result["usd"].as_f64().unwrap_or(0.0));
+                out["fixer"] = result.clone();
+                let set_commit = git(&checkout, &["rev-parse", "HEAD"])?.trim().to_string();
+                let back = |checkout: &Path| {
+                    let _ = git(checkout, &["reset", "-q", "--hard", &set_commit]);
+                };
+                if result["changed"] == true && result["fixed"] == true {
+                    match recheck_fixed(run, cx, &checkout, &set, &removed, &result, &plans, &baselines) {
+                        Ok((after_problems, verify_json)) => {
+                            out["fixer"]["verify"] = verify_json;
+                            if after_problems.is_empty() {
+                                problems.clear();
+                                let restored = result["restored"].as_array().map(Vec::len).unwrap_or(0);
+                                evidence.push(format!(
+                                    "after the fixer{}",
+                                    if restored > 0 { format!(", {restored} item(s) kept") } else { String::new() }
+                                ));
+                                out["edit"]["shortstat"] =
+                                    json!(git(&checkout, &["diff", "--shortstat", "HEAD~1", "HEAD"])?);
+                            } else {
+                                out["fixer"]["still_failing"] = json!(after_problems);
+                                back(&checkout);
+                            }
+                        }
+                        Err(e) => {
+                            out["fixer"]["rejected"] = json!(e);
+                            back(&checkout);
+                        }
+                    }
+                } else {
+                    back(&checkout);
+                }
             }
             if !problems.is_empty() {
                 status = format!("failed: {}", problems.join("; "));
@@ -323,7 +470,38 @@ fn agent(run: &mut Run, cx: &Ctx, sets: Vec<ChangeSet>) -> Result<Vec<Value>, St
             }
         }
         out["status"] = json!(status);
-        if cx.opts.branches && status.starts_with("verified") {
+        let verified = status.starts_with("verified");
+        if verified {
+            // The pull request description, written whether or not it's opened, so it can be reviewed.
+            let removed_ids: Vec<&str> = out
+                .pointer("/edit/edit/removed")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            let removed: Vec<&Candidate> =
+                set.candidates.iter().filter(|c| removed_ids.contains(&c.id().as_str())).collect();
+            let (title, body) = pr::describe(&out, &removed, cx.scan, cx.run_id);
+            let dir = cx.workdir.join("prs");
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let body_path = dir.join(format!("{}.md", set.name));
+            std::fs::write(&body_path, &body).map_err(|e| e.to_string())?;
+            out["pr_title"] = json!(title);
+            out["pr_body"] = json!(body_path);
+            if cx.opts.pr {
+                let branch = format!("scupper/{}", set.name);
+                out["pull_request"] = run
+                    .call(
+                        "open_pull_request",
+                        EffectClass::Irreversible,
+                        json!({ "repo": cx.origin, "branch": branch, "title": title }),
+                        || pr::open(cx.origin, &checkout, &branch, &title, &body_path),
+                    )
+                    .map_err(err)?;
+            }
+        }
+        if cx.opts.branches && verified {
             let branch = format!("scupper/{}", set.name);
             out["branch"] = run
                 .call(
@@ -366,10 +544,19 @@ pub fn fix(root: &Path, journal: &Path, home: &Path, opts: Options) -> Result<Fi
         sets.retain(|s| opts.only.contains(&s.name));
     }
     let parse_errors = parse_errors(&scanned.engine);
-    let input = json!({ "root": origin, "head": head, "scan": scanned.run_id, "sets": sets.iter().map(|s| &s.name).collect::<Vec<_>>(), "verify": opts.verify, "branches": opts.branches });
+    let input = json!({ "root": origin, "head": head, "scan": scanned.run_id, "sets": sets.iter().map(|s| &s.name).collect::<Vec<_>>(), "verify": opts.verify, "branches": opts.branches, "pr": opts.pr });
     let mut run =
         Run::start(journal, &run_id, input, TOOLS, Budget { minutes: 360, steps: 400 }).map_err(|e| e.to_string())?;
-    let cx = Ctx { base: &base, origin: &origin, workdir: &workdir, opts: &opts, parse_errors };
+    let cx = Ctx {
+        spent: std::cell::Cell::new(0.0),
+        run_id: &run_id,
+        scan: &scanned,
+        base: &base,
+        origin: &origin,
+        workdir: &workdir,
+        opts: &opts,
+        parse_errors,
+    };
     let results = match agent(&mut run, &cx, sets) {
         Ok(r) => r,
         Err(e) => {

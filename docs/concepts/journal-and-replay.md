@@ -2,8 +2,8 @@
 
 Every scan and fix is a [Jackline](https://github.com/fakiolinho/jackline) run.
 
-- **Granted tools.** A run may use only the steps it declares. A scan can `read_config`, run `scupper_engine` and `gather_evidence`, and nothing else. A fix adds `apply_change_set`, `engine_recheck`, `verify_checkout` and `create_branch`.
-- **Effect classes.** Each step declares what it does to the world: read-only, idempotent, or irreversible. Pushing a branch is the only irreversible step.
+- **Granted tools.** A run may use only the steps it declares. A scan can `read_config`, run `scupper_engine` and `gather_evidence`, and nothing else. A fix adds `apply_change_set`, `engine_recheck`, `verify_checkout`, `run_fixer`, `create_branch` and `open_pull_request`.
+- **Effect classes.** Each step declares what it does to the world: read-only, idempotent, or irreversible. Pushing a branch and opening a pull request are the only irreversible steps.
 - **Budgets.** A scan has 45 minutes and 10 steps; a fix has 6 hours and 400 steps. A run can't exceed them.
 - **Journal.** Each step is written down before it runs and after it completes, with its arguments and result, in a hash-chained journal at `~/.scupper/journal.db`.
 

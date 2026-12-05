@@ -20,10 +20,33 @@ jobs:
       - run: uv run ruff check
       - run: uv run ruff format --check
 
+  engine:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+
   test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine
+      - name: Build the engine
+        run: cargo build --release --manifest-path engine/Cargo.toml
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.13.1"
@@ -45,7 +68,7 @@ jobs:
   all-checks:
     name: All checks passed
     if: always()
-    needs: [lint, test]
+    needs: [lint, engine, test]
     runs-on: ubuntu-latest
     steps:
-      - run: '[ "${{ needs.lint.result }}" = success ] && [ "${{ needs.test.result }}" = success ]'
+      - run: '[ "${{ needs.lint.result }}" = success ] && [ "${{ needs.engine.result }}" = success ] && [ "${{ needs.test.result }}" = success ]'

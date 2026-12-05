@@ -31,6 +31,8 @@ def gather(
         if c.language == "php" and "::" in c.symbol
     }
     from_vendor = vendor.references(root, php_members)
+    # References from code that is itself dead don't keep anything alive (SCARF's rule).
+    dead_files = {c.file for c in candidates if c.kind == "file"}
     out: dict[str, dict[str, Any]] = {}
     for c in candidates:
         ev: dict[str, Any] = {}
@@ -41,12 +43,12 @@ def gather(
         elif c.line and any(config.keep_marker in line for line in index.comment_above(c.file, c.line)):
             ev["keep"] = f"`{config.keep_marker}` comment"
 
-        spec = patterns_for(c.kind, c.language, c.symbol, c.file)
+        spec = patterns_for(c.kind, c.language, c.symbol, c.file, c.details)
         if spec is not None:
             pattern, prefilter = spec
             # References from the candidate's own file don't count: the detector
             # already analysed those (for dependencies, it's the manifest itself).
-            hits, total = index.search(re.compile(pattern), prefilter, exclude={c.file})
+            hits, total = index.search(re.compile(pattern), prefilter, exclude={c.file} | dead_files)
             if c.language == "php" and c.kind == "property":
                 # Public properties of mailables, notifications and components
                 # become Blade variables: `$name` in a view.

@@ -20,7 +20,7 @@ import jackline as jl
 from . import config as config_mod
 from . import evidence as evidence_mod
 from . import stack as stack_mod
-from .adapters import php, ts
+from .adapters import engine, php, ts
 from .candidates import Candidate, sort_key
 from .tiers import TIERS, Assessment, assess
 from .toolchain import ToolchainError
@@ -59,10 +59,20 @@ def gather_evidence(root: str, candidates: list, config: dict, laravel_app: bool
     return evidence_mod.gather(root, found, config_mod.Config.from_dict(config), laravel_app)
 
 
-TOOLS = [detect_stack, read_config, knip, shipmonk, gather_evidence]
+@jl.tool(effect="read_only", output=jl.trusted())
+def scupper_engine(root: str) -> dict:
+    """Run Scupper's own analysis engine (TS/JS, PHP, Python) on the repository."""
+    return engine.run_engine(root)
 
 
-async def scan_agent(run: jl.Run, root: str) -> dict[str, Any]:
+TOOLS = [detect_stack, read_config, scupper_engine, knip, shipmonk, gather_evidence]
+
+#: Which analysis finds candidates: Scupper's own engine (the default), the
+#: third-party detectors it replaces (knip, PHPStan + shipmonk), or both.
+DETECTORS = ("engine", "legacy", "both")
+
+
+async def scan_agent(run: jl.Run, root: str, detectors: str = "engine") -> dict[str, Any]:
     """The scan as an agent function. Pure orchestration: every outside call goes through ``run``."""
     stack = stack_mod.Stack.from_dict(run.reveal(await run.call(detect_stack, root=root)))
     config = config_mod.Config.from_dict(run.reveal(await run.call(read_config, root=root)))
@@ -71,7 +81,21 @@ async def scan_agent(run: jl.Run, root: str) -> dict[str, Any]:
     errors: list[str] = []
     warnings: list[str] = list(stack.notes)
 
-    if stack.ts is not None and stack.ts.node_modules:
+    engine_stats: dict[str, Any] = {}
+    if detectors in ("engine", "both"):
+        try:
+            raw = run.reveal(await run.call(scupper_engine, root=root))
+            candidates += [c.to_dict() for c in engine.normalise(raw)]
+            engine_stats = {"frameworks": raw.get("frameworks"), **(raw.get("stats") or {})}
+            warnings += [f"engine: {w}" for w in raw.get("warnings") or []]
+        except jl.EffectFailed as exc:
+            errors.append(f"scupper-engine: {exc.message}")
+        # The engine doesn't need installs; those notes are for the legacy detectors.
+        if detectors == "engine":
+            warnings = [w for w in warnings if "is missing: run" not in w]
+
+    legacy = detectors in ("legacy", "both")
+    if legacy and stack.ts is not None and stack.ts.node_modules:
         try:
             raw = run.reveal(await run.call(knip, root=root, node_major=stack.ts.node_major))
             found, skipped["knip"] = ts.normalise(raw, root)
@@ -87,7 +111,7 @@ async def scan_agent(run: jl.Run, root: str) -> dict[str, Any]:
         except jl.EffectFailed as exc:
             errors.append(f"knip: {exc.message}")
 
-    if stack.php is not None and stack.php.vendor:
+    if legacy and stack.php is not None and stack.php.vendor:
         try:
             raw = run.reveal(await run.call(shipmonk, root=root, source_dirs=stack.php.source_dirs))
             found, skipped["phpstan"] = php.normalise(raw, root, stack.php.source_dirs)
@@ -121,6 +145,8 @@ async def scan_agent(run: jl.Run, root: str) -> dict[str, Any]:
         "skipped": skipped,
         "errors": errors,
         "warnings": warnings,
+        "detectors": detectors,
+        "engine": engine_stats,
     }
 
 
@@ -143,6 +169,9 @@ class ScanResult:
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     seconds: float = 0.0
+    detectors: str = "engine"
+    #: The engine's statistics: files, lines and entry files per language, timings.
+    engine: dict[str, Any] = field(default_factory=dict)
 
     def tier(self, c: Candidate) -> str:
         a = self.assessments.get(c.id)
@@ -170,6 +199,8 @@ class ScanResult:
             "errors": self.errors,
             "warnings": self.warnings,
             "seconds": round(self.seconds, 1),
+            "detectors": self.detectors,
+            "engine": self.engine,
         }
 
 
@@ -192,17 +223,21 @@ def _result(run_id: str, root: str, value: dict[str, Any], seconds: float) -> Sc
         errors=value["errors"],
         warnings=value["warnings"],
         seconds=seconds,
+        detectors=value.get("detectors", "legacy"),
+        engine=value.get("engine") or {},
     )
 
 
-async def scan(root: str | Path, journal: str | Path) -> ScanResult:
+async def scan(root: str | Path, journal: str | Path, detectors: str = "engine") -> ScanResult:
     root = str(Path(root).resolve())
     if not Path(root).is_dir():
         raise ToolchainError(f"not a directory: {root}")
     run_id = f"scan-{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}"
     started = time.monotonic()
+    if detectors not in DETECTORS:
+        raise ValueError(f"detectors must be one of {', '.join(DETECTORS)}")
     result = await jl.start(
-        scan_agent, root, run_id=run_id, journal=str(journal), budget=SCAN_BUDGET, grants=TOOLS
+        scan_agent, root, detectors, run_id=run_id, journal=str(journal), budget=SCAN_BUDGET, grants=TOOLS
     )
     if result.status != "completed":
         raise ScanFailed(f"scan {run_id} {result.status}: {result.error}")

@@ -188,13 +188,50 @@ def file_needles(path: str) -> list[str]:
     return list(dict.fromkeys(needles))
 
 
-def patterns_for(kind: str, language: str, symbol: str, file: str) -> tuple[str, list[str]] | None:
+def _php_class_file(declares: list[str]) -> tuple[str, list[str]] | None:
+    """A PHP file's classes, named the way code names a class: by FQN, by `Namespace\\Class`,
+    or by short name in a code position (`new X`, `X::`, `extends X`)."""
+    alts: list[str] = []
+    pre: list[str] = []
+    for fqn in declares:
+        parts = fqn.split("\\")
+        short = parts[-1]
+        for variant in (
+            "\\".join(parts),
+            "\\\\".join(parts),
+            "\\".join(parts[-2:]) if len(parts) > 1 else None,
+        ):
+            if variant and variant != short:
+                alts.append(rf"(?<![\w\\]){re.escape(variant)}(?!\w)")
+        alts.append(
+            rf"(?:\bnew\s+|\bextends\s+|\bimplements\s+|\binstanceof\s+|\buse\s+)\\?{re.escape(short)}\b"
+            rf"|\b{re.escape(short)}::|['\"]{re.escape(short)}['\"@]"
+        )
+        pre.append(short)
+    return ("|".join(alts), pre) if alts else None
+
+
+def patterns_for(
+    kind: str, language: str, symbol: str, file: str, details: dict | None = None
+) -> tuple[str, list[str]] | None:
     """(regex, prefilter substrings) that would reveal a reference the detector missed."""
+    if kind == "file" and language == "php" and (details or {}).get("declares"):
+        return _php_class_file(details["declares"])
+    if kind == "file" and language == "py":
+        stem = Path(file).stem
+        module = file.removesuffix(".py").removeprefix("src/").replace("/", ".")
+        needles = [module] + ([stem] if stem not in GENERIC_STEMS and stem != "__init__" else [])
+        return "|".join(rf"(?<![\w.]){re.escape(n)}(?![\w])" for n in needles), needles
     if kind == "file":
         needles = file_needles(file)
         return "|".join(rf"(?<![\w$-]){re.escape(n)}(?![\w$-])" for n in needles), needles
     if kind in ("dependency", "dev_dependency"):
         return rf"(?<![\w@/.-]){re.escape(symbol)}(?![\w-])", [symbol]
+    if language == "py":
+        name = symbol.split("#", 1)[-1].rsplit(".", 1)[-1]
+        if kind == "method":
+            return rf"\.{re.escape(name)}(?!\w)|['\"]{re.escape(name)}['\"]", [name]
+        return word(name), [name]
     if language == "ts":
         name = symbol.split("#", 1)[-1]
         last = name.rsplit(".", 1)[-1]

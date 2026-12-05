@@ -6,6 +6,8 @@ All notable changes to Scupper are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- **Typed PHP member accesses (E5).** When a receiver's class is certain (`$this`, `self::`, `Foo::`, typed parameters and properties, `new Foo`), a member access reaches only that class's hierarchy, not every member of the same name. Text matches at those call sites no longer count as references to other classes' members. Closures, traits, reassigned variables and names `__call` may forward stay name-based.
+
 - **`scupper fix`** (M2). Tier A candidates become change sets (at most 15 files and 300 lines, by language and area), applied in private clones as deletion-only edits (files, declarations with their docblocks, `export` keywords, then imports the removal left unused), re-checked by the engine, and verified in Docker against a baseline. Failing sets are split in half and retried. `--branches` pushes verified sets.
 - **Verification on the project's own runtime:** Node from `.nvmrc`/`engines`, PHP from the locked Laravel version or `require.php`.
 - **Documentation site**, contributing guide, security policy, issue and pull request templates.

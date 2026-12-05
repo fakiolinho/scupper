@@ -10,6 +10,7 @@ class UserController extends Controller
     public function index()
     {
         User::query();
+        (new \App\Reports\Reports(new \App\Reports\Mailer()))->run(new \App\Reports\CsvExporter(), new \App\Reports\Mailer());
 
         return (new Billing())->charge();
     }

@@ -4,14 +4,15 @@ All notable changes to Scupper are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-06
+
+Scupper now tells you what to do with what it finds, works on repositories by URL, and shows its progress.
+
 ### Added
 
 - **Clearer output.** `scupper scan` leads with what to do: how many items are safe to remove, how many to check first, how many to keep, and the next command for each. The items are listed by group with why each is unused or the question to answer. A banner, color, `--color auto|always|never` and `--style plain|boxed` (tables with borders).
 - **Clickable paths:** to the local file (the editor at the line in VS Code or Cursor; `SCUPPER_LINK` for others) for a local repository, to the file on GitHub, GitLab or Bitbucket at the scanned commit for a repository given by URL. Markdown reports of remote repositories link the same way.
 - **Progress:** a live line with each step, counts and time while Scupper works, kept as a list of finished steps with timings.
-
-### Added
-
 - **Repositories by URL.** `scan`, `report`, `fix` and `engine analyse` take a git URL as well as a path. Scupper clones it under `~/.scupper/remotes/`, follows the remote's default branch on every run, uses your git credentials without prompting, and installs Composer packages (in Docker) for PHP projects so they count as evidence.
 
 ### Changed
@@ -57,5 +58,6 @@ The first release. Scupper finds dead code in TypeScript/JavaScript (Vue, Svelte
 - **Verification is only as strong as the project's checks.** A front end with no build, type-check or test script is re-checked by the engine only, and says so.
 - **Languages:** TypeScript/JavaScript, PHP and Python. Ruby, Java, C and Rust are planned.
 
-[Unreleased]: https://github.com/fakiolinho/scupper/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/fakiolinho/scupper/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/fakiolinho/scupper/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/fakiolinho/scupper/releases/tag/v0.1.0

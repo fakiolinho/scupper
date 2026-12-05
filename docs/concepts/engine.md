@@ -27,6 +27,18 @@ Scupper's engine is its own: tree-sitter parses, and everything after that is Sc
 
 Class members are matched by name: a method counts as used if any reachable code calls a method of that name. That's conservative: it can miss dead members, but it doesn't report live ones. A class whose base class is outside the project keeps all its members, because the framework may call them.
 
+**PHP: typed receivers.** When the receiver's class is certain, a member access only reaches that class's hierarchy: the class, its ancestors and traits (which may declare the member), and its subclasses (which may override it). A receiver is certain for:
+
+- `$this`, `self::`, `static::` and `parent::`, outside closures, traits and anonymous classes;
+- `Foo::member` and `(new Foo)->member`;
+- a parameter typed `Foo $x` that the method never writes to;
+- a variable written exactly once, by `$x = new Foo(...)`;
+- `$this->prop` where the property is declared with a class type (including promoted constructor parameters).
+
+Anything else stays name-based, and so does a typed access whose hierarchy doesn't declare the name, because `__call` or `__get` may forward it anywhere (Eloquent models forward to the query builder this way).
+
+So `$this->archive()` in one class no longer keeps an unrelated class's `archive()` alive. The text-search safety net knows this too: those call sites are reported to the evidence step as *explained*, and don't count as references.
+
 ## Parse errors
 
 A file that tree-sitter can't parse cleanly is reported in the warnings. Candidates that depend on it don't go above tier B.

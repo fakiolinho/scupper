@@ -301,6 +301,19 @@ impl TextIndex {
         suffix: Option<&str>,
         limit: usize,
     ) -> (Vec<Hit>, usize) {
+        self.search_ignoring(pattern, exclude, &HashSet::new(), suffix, limit)
+    }
+
+    /// Like `search`, but matches on the `file:line`s in `ignore` don't count
+    /// (the engine showed they're accesses to other classes' members).
+    pub fn search_ignoring(
+        &self,
+        pattern: &Pattern,
+        exclude: &HashSet<String>,
+        ignore: &HashSet<String>,
+        suffix: Option<&str>,
+        limit: usize,
+    ) -> (Vec<Hit>, usize) {
         let mut hits = Vec::new();
         let mut total = 0;
         for (rel, text) in &self.files {
@@ -312,6 +325,12 @@ impl TextIndex {
             }
             for alt in &pattern.alts {
                 for start in alt.matches(text) {
+                    if !ignore.is_empty() {
+                        let line = text[..start].matches('\n').count() + 1;
+                        if ignore.contains(&format!("{rel}:{line}")) {
+                            continue;
+                        }
+                    }
                     total += 1;
                     if hits.len() < limit {
                         let line_start = text[..start].rfind('\n').map(|i| i + 1).unwrap_or(0);

@@ -1,6 +1,6 @@
 # Scupper's analysis engine (design)
 
-> Status: **E1 and E4 done** (5 December 2026): TS/JS (Vue, Svelte), PHP (Laravel) and Python, in Rust under `crates/scupper-engine`. The third-party detectors (knip, PHPStan with shipmonk) and the comparison tooling have been removed, and the whole of Scupper is now Rust. Results: [E1-findings.md](E1-findings.md), [E4-findings.md](E4-findings.md) (unused npm, Composer and Python packages). Next: E5 (typed members). The original proposal follows.
+> Status: **E1, E4 and E5 done** (5 December 2026): TS/JS (Vue, Svelte), PHP (Laravel) and Python, in Rust under `crates/scupper-engine`. The third-party detectors (knip, PHPStan with shipmonk) and the comparison tooling have been removed, and the whole of Scupper is now Rust. Results: [E1-findings.md](E1-findings.md), [E4-findings.md](E4-findings.md) (unused npm, Composer and Python packages). E5 (typed PHP member accesses) found no extra dead code on the two Laravel APIs: most typed calls there go to framework classes, so they stay name-based (see the engine's Members section). E2 and E3 were folded into E1. The original proposal follows.
 >
 > Proposal, 5 December 2026. This replaces the third-party detectors (knip for TS/JS, PHPStan with shipmonk's dead-code-detector for PHP) with Scupper's own analysis. Until the engine matches them on our benchmark, they stay available as an **optional cross-check in development only**, never as a runtime dependency.
 

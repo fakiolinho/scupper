@@ -1,6 +1,8 @@
 # Scupper
 
-Scupper finds dead code and removes it with proof. It opens small, verified pull requests that a reviewer can approve in under two minutes.
+[![Checks](https://github.com/fakiolinho/scupper/actions/workflows/checks.yml/badge.svg)](https://github.com/fakiolinho/scupper/actions/workflows/checks.yml) [![Docs](https://img.shields.io/badge/docs-fakiolinho.github.io%2Fscupper-blue)](https://fakiolinho.github.io/scupper/) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+Scupper finds dead code and removes it with proof: small, deletion-only, verified change sets that a reviewer can approve in under two minutes.
 
 Scupper is free and open source. It finds dead code in **TypeScript/JavaScript (Vue, Svelte), PHP (Laravel) and Python** with its own analysis engine, written in Rust: tree-sitter for parsing, then Scupper's own indexing, module resolution, framework entry points and whole-graph reachability. See [docs/ENGINE.md](docs/ENGINE.md). It doesn't need your project installed (no `node_modules`, `vendor/` or virtualenv), and it analyses a typical app in under a second.
 
@@ -17,6 +19,8 @@ Every step runs inside [Jackline](https://github.com/fakiolinho/jackline): each 
 Scupper is a single Rust binary. Nothing else to install: no Node, PHP or Python, and your project doesn't need its dependencies installed. Docker is only needed to verify removals.
 
 > **Status: M2 (removal).** `scupper scan` finds candidates and gives each one a confidence tier; `scupper fix` removes tier A candidates as small, deletion-only change sets in private clones and verifies each one in Docker. Opening pull requests comes next. See [docs/PLAN.md](docs/PLAN.md) for the roadmap and the `docs/*-findings.md` files for results on real repositories.
+
+**Documentation: [fakiolinho.github.io/scupper](https://fakiolinho.github.io/scupper/)**
 
 ## Quick start
 
@@ -133,6 +137,10 @@ cargo clippy --workspace --all-targets -- -D warnings
 ```
 
 The workspace has two crates: `crates/scupper-engine` (the analysis engine, a library) and `crates/scupper` (the CLI: evidence, tiers, report, journal and fix).
+
+## Contributing
+
+False positives (live code in tier A) are the most valuable reports. See [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) for security problems.
 
 ## License
 

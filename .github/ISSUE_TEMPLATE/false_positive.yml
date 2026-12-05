@@ -1,0 +1,45 @@
+name: False positive
+description: Live code that Scupper put in tier A (or reported as dead)
+labels: [false-positive]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks. Live code in tier A is the most important bug Scupper can have. Meanwhile, `@scupper-keep` above the declaration keeps it out of tier A.
+
+        **Please don't paste private code.** A few files written to reproduce the pattern are enough.
+  - type: textarea
+    id: how
+    attributes:
+      label: How the code is reached
+      description: A route, a config entry, a framework convention, a string built at runtime, another repository, ...
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal reproduction
+      description: The smallest set of files that shows it, with their paths.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: candidate
+    attributes:
+      label: The candidate
+      description: The candidate's entry from `scupper scan --json` (kind, symbol, reason, tier, reasons, evidence).
+      render: json
+  - type: input
+    id: stack
+    attributes:
+      label: Language and framework
+      placeholder: PHP 8.2, Laravel 10
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Scupper version
+      placeholder: scupper --version
+    validations:
+      required: true

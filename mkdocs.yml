@@ -1,0 +1,125 @@
+site_name: Scupper
+site_description: "Find dead code and remove it with proof: deletion-only, verified change sets for TypeScript/JavaScript, PHP and Python."
+site_url: https://fakiolinho.github.io/scupper/
+repo_url: https://github.com/fakiolinho/scupper
+repo_name: fakiolinho/scupper
+edit_uri: edit/main/docs/
+copyright: MIT licensed. Copyright &copy; 2026 Marios Fakiolas.
+
+theme:
+  name: material
+  icon:
+    logo: material/ferry
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: blue grey
+      accent: deep orange
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: blue grey
+      accent: deep orange
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - navigation.indexes
+    - navigation.instant
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.code.annotate
+    - content.tabs.link
+    - content.action.edit
+    - toc.follow
+
+plugins:
+  - search
+
+validation:
+  omitted_files: info
+  absolute_links: info
+  unrecognized_links: warn
+  anchors: warn
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/fakiolinho/scupper
+
+nav:
+  - Home: index.md
+  - Getting started:
+      - Installation: getting-started/installation.md
+      - Quickstart: getting-started/quickstart.md
+      - Your first fix: getting-started/first-fix.md
+  - Concepts:
+      - How Scupper works: concepts/overview.md
+      - The engine: concepts/engine.md
+      - Evidence and tiers: concepts/evidence-and-tiers.md
+      - Removal: concepts/removal.md
+      - Verification: concepts/verification.md
+      - Journal and replay: concepts/journal-and-replay.md
+  - Guides:
+      - Keeping code: guides/keeping-code.md
+      - Laravel: guides/laravel.md
+      - TypeScript and JavaScript: guides/typescript.md
+      - Python: guides/python.md
+      - Scupper in CI: guides/ci.md
+      - Reporting a false positive: guides/false-positives.md
+  - Reference:
+      - CLI: reference/cli.md
+      - Configuration: reference/configuration.md
+      - Candidate kinds: reference/candidate-kinds.md
+      - Tier rules: reference/tier-rules.md
+      - JSON output: reference/json-output.md
+      - Glossary: glossary.md
+  - Design:
+      - Plan: PLAN.md
+      - Engine design: ENGINE.md
+      - "Findings: M0": M0-findings.md
+      - "Findings: M1": M1-findings.md
+      - "Findings: E1": E1-findings.md
+      - "Findings: E4": E4-findings.md
+      - "Findings: M2": M2-findings.md
+  - Help:
+      - FAQ: faq.md
+      - Troubleshooting: troubleshooting.md
+      - Contributing: https://github.com/fakiolinho/scupper/blob/main/CONTRIBUTING.md
+      - Changelog: https://github.com/fakiolinho/scupper/blob/main/CHANGELOG.md
+
+exclude_docs: |
+  requirements.txt

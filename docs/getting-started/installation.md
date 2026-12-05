@@ -18,8 +18,10 @@ Scupper is a single binary.
     Needs **Rust 1.90 or newer**.
 
     ```bash
-    cargo install --locked --git https://github.com/fakiolinho/scupper scupper
+    cargo install --locked scupper
     ```
+
+    The latest unreleased code: `cargo install --locked --git https://github.com/fakiolinho/scupper scupper`.
 
 === "From a checkout"
 

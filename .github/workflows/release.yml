@@ -1,6 +1,6 @@
 # A `v*` tag releases Scupper: every check, then binaries for Linux and macOS
-# attached to a GitHub Release, then (only if the CARGO_REGISTRY_TOKEN secret is
-# set) the crates on crates.io. The tag must match the version in Cargo.toml.
+# attached to a GitHub Release, then the crates on crates.io through trusted
+# publishing (no stored token). The tag must match the version in Cargo.toml.
 name: Release
 
 on:
@@ -86,20 +86,21 @@ jobs:
         run: gh release create "$GITHUB_REF_NAME" dist/* --title "Scupper $GITHUB_REF_NAME" --notes-file notes.md --verify-tag
 
   crates:
-    name: Publish to crates.io (if CARGO_REGISTRY_TOKEN is set)
+    name: Publish to crates.io
     needs: release
     runs-on: ubuntu-latest
-    env:
-      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+    permissions:
+      contents: read
+      id-token: write # trusted publishing: a short-lived crates.io token for this run, no stored secret
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+      - uses: rust-lang/crates-io-auth-action@v1
+        id: auth
       - name: Publish scupper-engine, then scupper
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
         run: |
-          if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
-            echo "CARGO_REGISTRY_TOKEN isn't set: skipping crates.io."
-            exit 0
-          fi
           cargo publish --locked -p scupper-engine
           # The CLI depends on the engine: wait until crates.io serves it.
           for i in $(seq 1 30); do

@@ -317,7 +317,7 @@ mod tests {
         // (the `s3` driver in config/), phpunit (phpunit.xml). php and ext-* aren't packages.
         // Alive: 'UserController@index' routes, every method of framework-rooted classes,
         // middleware `handle`, trait methods of a model, `self::RATE`, classes used from Blade,
-        // and `Auth\\*Controller`s routed only by `Auth::routes()`.
+        // and `Auth\*Controller`s routed only by `Auth::routes()`.
         // Commented-out references don't count.
     }
 

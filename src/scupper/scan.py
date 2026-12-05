@@ -1,4 +1,4 @@
-"""``scupper scan``: detect the stack, run the detectors, normalise candidates.
+"""``scupper scan``: detect the stack, run the detectors, gather evidence, assign tiers.
 
 The scan runs as a Jackline run. Each detector is a read-only tool, called
 through a capability, under a time and step budget, and journaled, so a scan
@@ -17,9 +17,12 @@ from typing import Any
 
 import jackline as jl
 
+from . import config as config_mod
+from . import evidence as evidence_mod
 from . import stack as stack_mod
 from .adapters import php, ts
 from .candidates import Candidate, sort_key
+from .tiers import TIERS, Assessment, assess
 from .toolchain import ToolchainError
 
 SCAN_BUDGET = jl.Budget(minutes=45, steps=10)
@@ -43,12 +46,26 @@ def shipmonk(root: str, source_dirs: list) -> dict:
     return php.run_shipmonk(root, list(source_dirs))
 
 
-TOOLS = [detect_stack, knip, shipmonk]
+@jl.tool(effect="read_only", output=jl.trusted())
+def read_config(root: str) -> dict:
+    """Read the repository's scupper.toml, or the defaults."""
+    return config_mod.load(root).to_dict()
+
+
+@jl.tool(effect="read_only", output=jl.trusted())
+def gather_evidence(root: str, candidates: list, config: dict, laravel_app: bool) -> dict:
+    """Text references, git history and framework wiring for each candidate."""
+    found = [Candidate.from_dict(c) for c in candidates]
+    return evidence_mod.gather(root, found, config_mod.Config.from_dict(config), laravel_app)
+
+
+TOOLS = [detect_stack, read_config, knip, shipmonk, gather_evidence]
 
 
 async def scan_agent(run: jl.Run, root: str) -> dict[str, Any]:
     """The scan as an agent function. Pure orchestration: every outside call goes through ``run``."""
     stack = stack_mod.Stack.from_dict(run.reveal(await run.call(detect_stack, root=root)))
+    config = config_mod.Config.from_dict(run.reveal(await run.call(read_config, root=root)))
     candidates: list[dict[str, Any]] = []
     skipped: dict[str, dict[str, int]] = {}
     errors: list[str] = []
@@ -58,7 +75,14 @@ async def scan_agent(run: jl.Run, root: str) -> dict[str, Any]:
         try:
             raw = run.reveal(await run.call(knip, root=root, node_major=stack.ts.node_major))
             found, skipped["knip"] = ts.normalise(raw, root)
-            candidates += [c.to_dict() for c in found]
+            # knip still reports when it fails to load a config file, but it may
+            # then not know all entry points: nothing from such a run is tier A.
+            config_errors = [w for w in raw.get("warnings") or [] if w.startswith("ERROR: Error loading")]
+            for c in found:
+                d = c.to_dict()
+                if config_errors:
+                    d["details"]["detector_error"] = config_errors[0].removeprefix("ERROR: ")
+                candidates.append(d)
             warnings += [f"knip: {w}" for w in raw.get("warnings") or []]
         except jl.EffectFailed as exc:
             errors.append(f"knip: {exc.message}")
@@ -71,13 +95,37 @@ async def scan_agent(run: jl.Run, root: str) -> dict[str, Any]:
         except jl.EffectFailed as exc:
             errors.append(f"shipmonk: {exc.message}")
 
+    evidence: dict[str, Any] = {}
+    assessments: dict[str, dict[str, Any]] = {}
+    if candidates:
+        laravel_app = stack.php is not None and "laravel" in stack.php.frameworks
+        evidence = run.reveal(
+            await run.call(
+                gather_evidence,
+                root=root,
+                candidates=candidates,
+                config=config.to_dict(),
+                laravel_app=laravel_app,
+            )
+        )
+        for c in candidates:
+            cand = Candidate.from_dict(c)
+            assessments[cand.id] = assess(cand, evidence.get(cand.id, {}), config).to_dict()
+
     return {
         "stack": stack.to_dict(),
+        "config": config.to_dict(),
         "candidates": candidates,
+        "evidence": evidence,
+        "assessments": assessments,
         "skipped": skipped,
         "errors": errors,
         "warnings": warnings,
     }
+
+
+class ScanFailed(RuntimeError):
+    """The scan run itself failed (for example, a broken scupper.toml)."""
 
 
 @dataclass
@@ -85,19 +133,39 @@ class ScanResult:
     run_id: str
     root: str
     stack: stack_mod.Stack
+    #: Sorted by tier, then kind, then file.
     candidates: list[Candidate]
+    config: config_mod.Config = field(default_factory=config_mod.Config)
+    evidence: dict[str, dict[str, Any]] = field(default_factory=dict)
+    assessments: dict[str, Assessment] = field(default_factory=dict)
     #: Per detector: counts of reported issues that aren't dead code.
     skipped: dict[str, dict[str, int]] = field(default_factory=dict)
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     seconds: float = 0.0
 
+    def tier(self, c: Candidate) -> str:
+        a = self.assessments.get(c.id)
+        return a.tier if a else "C"
+
+    def in_tier(self, tier: str) -> list[Candidate]:
+        return [c for c in self.candidates if self.tier(c) == tier]
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "run_id": self.run_id,
             "root": self.root,
             "stack": self.stack.to_dict(),
-            "candidates": [c.to_dict() for c in self.candidates],
+            "config": self.config.to_dict(),
+            "tiers": {t: len(self.in_tier(t)) for t in TIERS},
+            "candidates": [
+                {
+                    **c.to_dict(),
+                    **(self.assessments[c.id].to_dict() if c.id in self.assessments else {"tier": "C"}),
+                    "evidence": self.evidence.get(c.id, {}),
+                }
+                for c in self.candidates
+            ],
             "skipped": self.skipped,
             "errors": self.errors,
             "warnings": self.warnings,
@@ -106,11 +174,20 @@ class ScanResult:
 
 
 def _result(run_id: str, root: str, value: dict[str, Any], seconds: float) -> ScanResult:
+    assessments = {k: Assessment(**v) for k, v in (value.get("assessments") or {}).items()}
+
+    def key(c: Candidate) -> tuple:
+        tier = assessments[c.id].tier if c.id in assessments else "C"
+        return (TIERS.index(tier), *sort_key(c))
+
     return ScanResult(
         run_id=run_id,
         root=root,
         stack=stack_mod.Stack.from_dict(value["stack"]),
-        candidates=sorted((Candidate.from_dict(c) for c in value["candidates"]), key=sort_key),
+        candidates=sorted((Candidate.from_dict(c) for c in value["candidates"]), key=key),
+        config=config_mod.Config.from_dict(value.get("config") or {}),
+        evidence=value.get("evidence") or {},
+        assessments=assessments,
         skipped=value["skipped"],
         errors=value["errors"],
         warnings=value["warnings"],
@@ -128,7 +205,7 @@ async def scan(root: str | Path, journal: str | Path) -> ScanResult:
         scan_agent, root, run_id=run_id, journal=str(journal), budget=SCAN_BUDGET, grants=TOOLS
     )
     if result.status != "completed":
-        raise RuntimeError(f"scan {run_id} {result.status}: {result.error}")
+        raise ScanFailed(f"scan {run_id} {result.status}: {result.error}")
     return _result(run_id, root, result.value, time.monotonic() - started)
 
 

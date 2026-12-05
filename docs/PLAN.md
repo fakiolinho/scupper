@@ -2,7 +2,7 @@
 
 > Working name. A scupper is the opening in a ship's side that drains water off the deck; it fits next to Jackline. Alternatives if the name is taken: Bilge, Deadwood, Prune.
 >
-> Status: draft for review, 5 December 2026. Based on the report "Dead code agent market" (same date). Nothing is built yet.
+> Status: M0 and M1 done (5 December 2026): scan, evidence, tiers, report. Results: [M0-findings.md](M0-findings.md), [M1-findings.md](M1-findings.md). Based on the report "Dead code agent market" (same date).
 
 ## 1. In one paragraph
 

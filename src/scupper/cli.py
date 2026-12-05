@@ -1,6 +1,7 @@
 """The ``scupper`` command line.
 
-scupper scan PATH        find dead-code candidates in a repository
+scupper scan PATH        find dead-code candidates and how sure we are (tiers A/B/C)
+scupper report PATH      the same, as a Markdown (or JSON) report for review
 scupper replay RUN_ID    re-show a recorded scan offline (no detectors run)
 scupper doctor           check the runtimes and tools Scupper needs
 """
@@ -20,12 +21,15 @@ import jackline as jl
 
 from . import __version__
 from .candidates import KINDS
+from .config import ConfigError
+from .report import render as render_report
 from .sandbox import docker_available
-from .scan import ScanResult, replay, scan
+from .scan import ScanFailed, ScanResult, replay, scan
+from .tiers import TIERS
 from .toolchain import ToolchainError, default_journal
 
 
-def _render(result: ScanResult, limit: int, kinds: set[str] | None) -> None:
+def _render(result: ScanResult, limit: int, kinds: set[str] | None, tiers: set[str] | None) -> None:
     s = result.stack
     langs = []
     if s.ts:
@@ -41,12 +45,20 @@ def _render(result: ScanResult, limit: int, kinds: set[str] | None) -> None:
     for e in result.errors:
         print(f"  ✖ {e}")
 
-    shown = [c for c in result.candidates if kinds is None or c.kind in kinds]
-    counts = Counter(c.kind for c in shown)
-    print(f"\n{len(shown)} candidates" + (f" (of {len(result.candidates)})" if kinds else ""))
+    shown = [
+        c
+        for c in result.candidates
+        if (kinds is None or c.kind in kinds) and (tiers is None or result.tier(c) in tiers)
+    ]
+    filtered = kinds is not None or tiers is not None
+    counts = Counter((c.kind, result.tier(c)) for c in shown)
+    print(f"\n{len(shown)} candidates" + (f" (of {len(result.candidates)})" if filtered else ""))
+    print(f"  {'':<15} " + " ".join(f"{t:>5}" for t in TIERS))
     for kind in KINDS:
-        if counts[kind]:
-            print(f"  {kind:<15} {counts[kind]:>5}")
+        if any(counts[(kind, t)] for t in TIERS):
+            print(f"  {kind:<15} " + " ".join(f"{counts[(kind, t)]:>5}" for t in TIERS))
+    print(f"  {'all':<15} " + " ".join(f"{sum(counts[(k, t)] for k in KINDS):>5}" for t in TIERS))
+    print("  A = no references found, B = one question first, C = keep")
     for detector, counts_by_type in result.skipped.items():
         if counts_by_type:
             other = ", ".join(f"{k} {v}" for k, v in sorted(counts_by_type.items(), key=lambda kv: -kv[1]))
@@ -57,11 +69,16 @@ def _render(result: ScanResult, limit: int, kinds: set[str] | None) -> None:
     print()
     for c in shown[:limit]:
         where = f"{c.file}:{c.line}" if c.line else c.file
-        print(f"  {c.id}  {c.kind:<14} {c.symbol}")
+        a = result.assessments.get(c.id)
+        print(f"  {result.tier(c)}  {c.id}  {c.kind:<14} {c.symbol}")
         if c.kind != "file":
-            print(f"  {'':12}  {'':<14} at {where}")
+            print(f"     {'':12}  {'':<14} at {where}")
+        if a and a.reasons:
+            print(f"     {'':12}  {'':<14} {a.reasons[0]}")
     if len(shown) > limit:
-        print(f"  … {len(shown) - limit} more (use --limit 0 for counts only, --json for everything)")
+        print(
+            f"  … {len(shown) - limit} more (use --limit 0 for counts only, --json or `scupper report` for all)"
+        )
 
 
 def cmd_scan(args: argparse.Namespace) -> int:
@@ -78,13 +95,36 @@ def cmd_replay(args: argparse.Namespace) -> int:
 
 def _emit(result: ScanResult, args: argparse.Namespace) -> None:
     kinds = set(args.kind) if args.kind else None
+    tiers = set(args.tier) if args.tier else None
     if args.json:
         data = result.to_dict()
-        if kinds:
-            data["candidates"] = [c for c in data["candidates"] if c["kind"] in kinds]
+        data["candidates"] = [
+            c
+            for c in data["candidates"]
+            if (kinds is None or c["kind"] in kinds) and (tiers is None or c["tier"] in tiers)
+        ]
         print(json.dumps(data, indent=2, ensure_ascii=False))
     else:
-        _render(result, args.limit, kinds)
+        _render(result, args.limit, kinds, tiers)
+
+
+def cmd_report(args: argparse.Namespace) -> int:
+    if args.run:
+        result = asyncio.run(replay(args.run, args.journal))
+    else:
+        result = asyncio.run(scan(args.path, args.journal))
+    text = (
+        json.dumps(result.to_dict(), indent=2, ensure_ascii=False)
+        if args.format == "json"
+        else render_report(result)
+    )
+    if args.out:
+        Path(args.out).write_text(text + "\n")
+        a, b, c = (len(result.in_tier(t)) for t in TIERS)
+        print(f"Wrote {args.out}: {a} tier A, {b} tier B, {c} tier C (scan {result.run_id})")
+    else:
+        print(text)
+    return 0
 
 
 def _version(cmd: list[str]) -> str | None:
@@ -138,18 +178,25 @@ def main(argv: list[str] | None = None) -> int:
             "--limit", type=int, default=25, help="candidates to list (default 25; 0 = counts only)"
         )
         p.add_argument("--kind", action="append", choices=KINDS, help="only this kind (repeatable)")
+        p.add_argument("--tier", action="append", choices=TIERS, help="only this tier (repeatable)")
         p.set_defaults(fn=fn)
+    p = sub.add_parser("report", help="a Markdown or JSON report of a scan")
+    p.add_argument("path", nargs="?", default=".")
+    p.add_argument("--run", help="report on a recorded scan instead of scanning again")
+    p.add_argument("--format", choices=("md", "json"), default="md")
+    p.add_argument("--out", help="write to this file instead of stdout")
+    p.set_defaults(fn=cmd_report)
     sub.add_parser("doctor", help="check runtimes and tools").set_defaults(fn=cmd_doctor)
 
     args = parser.parse_args(argv)
     if args.journal is None:
         args.journal = str(default_journal())
-    elif args.command == "replay" and not Path(args.journal).is_file():
+    elif (args.command == "replay" or getattr(args, "run", None)) and not Path(args.journal).is_file():
         print(f"error: no journal at {args.journal}", file=sys.stderr)
         return 2
     try:
         return args.fn(args)
-    except (ToolchainError, jl.JacklineError) as exc:
+    except (ToolchainError, ConfigError, ScanFailed, jl.JacklineError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 

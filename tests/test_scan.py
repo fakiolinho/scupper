@@ -61,7 +61,10 @@ async def test_a_scan_is_a_journaled_jackline_run(repo, detectors, tmp_path):
     intents = [
         e["target"] for e in jl.journal.entries(result.run_id, journal=journal) if e["kind"] == "intent"
     ]
-    assert intents == ["detect_stack", "knip", "shipmonk"]
+    assert intents == ["detect_stack", "read_config", "knip", "shipmonk", "gather_evidence"]
+    # No git in the fixture repo: nothing can be tier A, but every candidate is assessed.
+    assert set(result.assessments) == {c.id for c in result.candidates}
+    assert {result.tier(c) for c in result.candidates} <= {"B", "C"}
 
 
 async def test_a_scan_replays_offline_without_running_detectors(repo, detectors, tmp_path):

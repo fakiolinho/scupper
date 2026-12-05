@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from ..candidates import Candidate
-from ..toolchain import KNIP_VERSION, ToolchainError, node_env
+from ..toolchain import KNIP_MIN_NODE, KNIP_VERSION, ToolchainError, node_env
 
 #: knip issue type -> candidate kind. Types not listed aren't dead code
 #: (unlisted or unresolved imports, duplicates, binaries) and are only counted.
@@ -33,7 +33,18 @@ class DetectorError(RuntimeError):
 
 
 def run_knip(root: str, node_major: int | None) -> dict[str, Any]:
-    """Run knip in the repository and return its JSON report plus any warnings."""
+    """Run knip in the repository and return its JSON report plus any warnings.
+
+    knip runs on the project's Node version when it can. Older projects (Node
+    < 20) are analysed with Node 20: knip only reads the code, though it does
+    load the project's config files, which then run on the newer Node.
+    """
+    notes = []
+    if node_major is not None and node_major < KNIP_MIN_NODE:
+        notes.append(
+            f"the project asks for Node {node_major}; knip needs {KNIP_MIN_NODE}+, so it ran on Node {KNIP_MIN_NODE}"
+        )
+        node_major = KNIP_MIN_NODE
     cmd = ["npx", "--yes", f"knip@{KNIP_VERSION}", "--reporter", "json", "--no-progress", "--no-exit-code"]
     try:
         result = subprocess.run(
@@ -49,7 +60,7 @@ def run_knip(root: str, node_major: int | None) -> dict[str, Any]:
         raise DetectorError(
             f"knip failed (exit {result.returncode}):\n{(result.stderr or result.stdout).strip()[-2000:]}"
         ) from None
-    warnings = [line for line in result.stderr.splitlines() if line.strip()]
+    warnings = notes + [line for line in result.stderr.splitlines() if line.strip()]
     return {"report": report, "warnings": warnings, "version": KNIP_VERSION}
 
 

@@ -14,6 +14,8 @@ import subprocess
 from pathlib import Path
 
 KNIP_VERSION = "6.52.0"
+#: knip 6 needs Node ^20.19 or >=22.12.
+KNIP_MIN_NODE = 20
 PHPSTAN_VERSION = "2.4.0"
 SHIPMONK_VERSION = "1.5.0"
 

@@ -105,6 +105,12 @@ def normalise(
     for path, data in (report.get("files") or {}).items():
         file = _relative(path, root)
         in_sources = any(file == d or file.startswith(d + "/") for d in source_dirs)
+        # Errors that aren't dead code mean PHPStan couldn't fully analyse this file.
+        gaps = sum(
+            1
+            for msg in data.get("messages") or []
+            if not str(msg.get("identifier") or "unknown").startswith("shipmonk.")
+        )
         for msg in data.get("messages") or []:
             ident = msg.get("identifier") or "unknown"
             kind = SHIPMONK_KINDS.get(ident)
@@ -128,7 +134,11 @@ def normalise(
                     line=msg.get("line"),
                     detector="shipmonk",
                     reason=text,
-                    details={"identifier": ident, **({"tip": msg["tip"]} if msg.get("tip") else {})},
+                    details={
+                        "identifier": ident,
+                        **({"tip": msg["tip"]} if msg.get("tip") else {}),
+                        **({"analysis_errors_in_file": gaps} if gaps else {}),
+                    },
                 )
             )
     if errors := report.get("errors"):

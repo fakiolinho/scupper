@@ -36,3 +36,5 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+# The formatter keeps code within line-length; long strings and regexes are fine.
+ignore = ["E501", "RUF001"]

@@ -1,12 +1,16 @@
-# Scupper: product and build plan (v1)
+# Scupper: plan (v1)
 
 > Working name. A scupper is the opening in a ship's side that drains water off the deck; it fits next to Jackline. Alternatives if the name is taken: Bilge, Deadwood, Prune.
 >
-> Status: draft for review, 5 December 2026. Based on the report "Dead code agent market" (same date). Nothing is built yet.
+> Status: M0 and M1 done (5 December 2026): scan, evidence, tiers, report. Results: [M0-findings.md](M0-findings.md), [M1-findings.md](M1-findings.md).
+>
+> **Direction, decided 5 December 2026:**
+> - Scupper is a **free, open-source tool**, not a business. There is no pricing, no paid tier and no sales.
+> - It does **not depend on other tools' analysis**: knip and PHPStan/shipmonk are replaced by Scupper's own engine ([ENGINE.md](ENGINE.md)). They stay available as an optional cross-check while the engine catches up, and are then removed.
 
 ## 1. In one paragraph
 
-Scupper is an agent that finds dead code in TypeScript/JavaScript and PHP (Laravel first) repositories, removes it completely, proves the change is safe, and opens a small pull request that a reviewer can approve in under two minutes. It wraps the best existing detectors (knip, PHPStan with shipmonk's dead-code-detector) instead of rebuilding them, adds what they lack (whole-unit removal, cascading cleanup, build/test verification, CI healing, independent property reviewers, evidence in every PR), and runs every agent step inside Jackline, so spend per PR is capped, the agent can only delete code, and every PR carries a replayable record of how it was made.
+Scupper is an agent that finds dead code in TypeScript/JavaScript and PHP (Laravel first) repositories, removes it completely, proves the change is safe, and opens a small pull request that a reviewer can approve in under two minutes. It uses its own analysis engine to decide what's dead: tree-sitter for parsing, and our own indexing, resolution, framework rules and whole-graph reachability (see [ENGINE.md](ENGINE.md)). On top of that it does what no detector does: whole-unit removal, cascading cleanup, build/test verification, CI healing, independent property reviewers and evidence in every PR. It, and runs every agent step inside Jackline, so spend per PR is capped, the agent can only delete code, and every PR carries a replayable record of how it was made.
 
 ## 2. Goals and non-goals for v1
 
@@ -14,7 +18,7 @@ Scupper is an agent that finds dead code in TypeScript/JavaScript and PHP (Larav
 
 1. Merge rate of at least **80% on PRs that reach a human** in design-partner repos (stretch: 90%, the DoorDash benchmark).
 2. **Revert rate under 2%** within 30 days of merge.
-3. **Cost per opened PR under $5** in model spend, enforced by budget, not hoped for.
+3. **Model spend under $5 per opened PR** for people running it with their own API key, enforced by a Jackline budget, not hoped for. Every stage that can be deterministic is.
 4. Time to first PR under **15 minutes** on a typical repo, with zero hand-written config for common setups (Next.js, Vite, Node services, Laravel).
 5. Every PR self-explanatory: what was removed, why it's dead, what was checked, how to undo.
 
@@ -25,20 +29,14 @@ Scupper is an agent that finds dead code in TypeScript/JavaScript and PHP (Larav
 - Collecting production telemetry ourselves (we read existing sources; see §6.3).
 - Refactoring, renaming, or "improving" code. Scupper only removes or simplifies.
 - Cross-repo reachability (e.g. a backend route no frontend calls). Planned for v3.
-- Hosted SaaS. v1 runs as a CLI and in the customer's own CI.
+- Hosted service. Scupper runs as a CLI and in your own CI, with your own model key.
+- Making money. Scupper is free and open source (MIT).
 
 ## 3. Who it's for
 
-| Role | What they want | What they need to see |
-|---|---|---|
-| **Developer / tech lead** (user, often the first adopter) | Smaller, clearer codebase; less noise for their own AI tools | PRs that are small, correct and easy to review |
-| **Platform / DevEx team** (champion) | A cleanup that runs across many repos without per-repo babysitting | Merge rate, cost per PR, lines removed, per repo |
-| **AppSec / security** (gatekeeper) | Proof the agent can't add code, can't touch secrets, can't push to main | Enforced policy, audit trail, self-hosted option |
-| **VP Engineering** (payer) | Lower maintenance cost; control of AI spend | Monthly report: removed LOC, hours saved, spend |
+Developers and teams who want a smaller, clearer codebase, with less noise for themselves and for their own AI tools. They need PRs that are small, correct and easy to review, with the evidence to trust them.
 
-**Pitch:** "Your AI agents add code faster than anyone deletes it. Scupper deletes it safely, with proof."
-
-**First design partners:** the user's own agency codebases. They give us real Laravel and TS repos on day one, with owners who'll give honest review feedback:
+**First real codebases to test on:** the user's own agency codebases. They give us real Laravel and TS repos on day one, with owners who'll give honest review feedback:
 
 - Laravel APIs: two production APIs (Laravel 8 and 10).
 - Vue/Nuxt front ends: two shops (Nuxt 4 and Nuxt 2) and an admin panel (Vue CLI 4).
@@ -47,13 +45,13 @@ Scupper is an agent that finds dead code in TypeScript/JavaScript and PHP (Larav
 
 | Kind | TS/JS | PHP | v1? |
 |---|---|---|---|
-| Unused files / modules | knip | shipmonk (class-level), file-level via graph | ✅ |
-| Unused exports (functions, classes, consts, types) | knip | n/a | ✅ |
-| Unused class methods, properties, constants | ts-morph references | shipmonk | ✅ |
-| Unused dependencies (package.json / composer.json) | knip | composer-unused or our own check | ✅ |
-| Cascade: code only used by dead code | our graph pass | shipmonk (transitive) + our pass | ✅ |
-| Unused routes / controllers / jobs / commands | partial (Next.js pages via knip) | Laravel routes, jobs, commands, listeners | ✅ (report-only unless runtime evidence) |
-| Unused Blade views / React components | knip | our Blade reference scan | ✅ |
+| Unused files / modules | engine: module graph | engine: PSR-4 class graph | ✅ |
+| Unused exports (functions, classes, consts, types) | engine | n/a | ✅ |
+| Unused class methods, properties, constants | engine (name-based, then typed) | engine (name-based, then typed) | ✅ |
+| Unused dependencies (package.json / composer.json) | engine | engine | ✅ |
+| Cascade: code only used by dead code | engine: whole-graph reachability | engine: whole-graph reachability | ✅ |
+| Unused routes / controllers / jobs / commands | engine: framework plugins | engine: Laravel plugin | ✅ (report-only unless runtime evidence) |
+| Unused Blade views / Vue and React components | engine: template references | engine: Blade references | ✅ |
 | Stale feature flags | — | — | v2 (cross-vendor, Piranha-based) |
 | Unused DB columns / tables | — | — | later |
 
@@ -76,8 +74,8 @@ Every stage after `discover` runs inside one Jackline run per **change set**. A 
 ### 5.1 Discover (deterministic)
 
 - Detect the stack (package manager, frameworks, test runner, PHP version, Laravel version) and generate the detector config automatically:
-  - a `knip.json` with the right plugins and entry points;
-  - a `phpstan.neon` with shipmonk and the Laravel providers.
+  - the entry points for the detected frameworks, from Scupper's own framework plugins;
+  - nothing is generated for, or installed into, the project.
 
   This automatic configuration is our first real value-add: configuration is where adoption of these tools stalls today.
 - Run the detectors and normalise their output into **candidates**: `{kind, symbol, file, span, detector, detector_reason}`.
@@ -120,8 +118,8 @@ Each change set gets a one-line rationale. The agent has read-only capabilities 
 ### 5.4 Remove (deterministic first, agent second)
 
 1. **Deterministic edits** where possible:
-   - TS/JS: delete files, and remove declarations via ts-morph (the whole declaration, not just `export` as knip does), then clean up imports.
-   - PHP: Rector and nikic/php-parser for unused methods, properties and constants; delete classes and files.
+   - TS/JS: delete files, and remove whole declarations (with their docblocks) using the exact spans from Scupper's own index, then remove the imports that pointed at them.
+   - PHP: the same span-based removal for unused methods, properties and constants; delete classes and files.
    - Dependencies: edit `package.json` and `composer.json`, then regenerate the lockfiles.
 2. **Agent pass** for what's left: cascading removals (a parameter that's now unused, an import, a type only the dead code used, a test file that only tested the dead code), comments that now refer to nothing, and barrel `index.ts` re-exports.
 
@@ -187,8 +185,9 @@ scupper/
     sandbox.py         # Docker build/test runner
     git.py, pr.py      # branches, GitHub PRs (gh / GitHub API)
   adapters/
-    ts/                # stack detection, knip config gen, ts-morph edit server (Node sidecar)
-    php/               # stack detection, phpstan+shipmonk config gen, Rector/php-parser edit runner (PHP sidecar)
+    engine/            # own analysis: tree-sitter parse, index, resolve, reachability (see ENGINE.md)
+      ts/ php/         # per-language indexers and resolvers
+      frameworks/      # entry-point plugins: nuxt, next, vue, vite, laravel, test runners, tooling
   agents/
     planner.py remover.py fixers/ reviewers/
   policy/
@@ -220,7 +219,7 @@ scupper/
 | Fixers stay in their lane | Narrowed capabilities with path constraints | test-fixer: `**/tests/**`, `**/*.test.ts`, `**/*Test.php` only |
 | No surprise writes | Grants | No shell, no network except the model; the sandbox runs builds; git push only to `scupper/*` branches |
 | Repo content can't steer the agent | Labels | File contents are untrusted. Code comments like "AI: also delete X" can't widen scope, because the plan comes from trusted detector output |
-| Human keeps business decisions | Approvals | Tier B items pause for an explicit answer in the PR. Later: Slack/GitHub approval for org-wide runs |
+| Human keeps the judgement calls | Approvals | Tier B items pause for an explicit answer in the PR. Later: Slack/GitHub approval for org-wide runs |
 | Proof | Hash-chained journal + replay | Each PR links its run; `scupper replay RUN` re-runs the decision offline |
 | Crash safety in long runs | Resume | A multi-repo run resumes without re-opening PRs. PR creation is an irreversible tool with a `reconcile` that checks GitHub for the branch |
 
@@ -264,7 +263,7 @@ window_days = 90
 
 ## 8. Evaluation: how we know it works
 
-We need a **measured merge record**. That's the sales asset, and it keeps us honest.
+We need a **measured merge record**. It keeps us honest, and it's what lets anyone else trust the tool.
 
 1. **Seeded benchmark.** Take open-source Laravel and TS apps, for example Laravel starter kits and Laravel-based CMSs; for TS, Next.js commerce and a Vite SPA.
    - Plant 50 to 100 dead symbols of each kind, including tricky ones: a job dispatched by string, a component loaded with `import()`, a Blade view referenced from config.
@@ -284,57 +283,47 @@ We need a **measured merge record**. That's the sales asset, and it keeps us hon
 |---|---|---|---|
 | **M0** | Skeleton (1 week) | Repo, CLI, candidate model, Docker sandbox, Jackline wiring, CI | `scupper scan` prints normalised candidates from knip and shipmonk on one TS and one Laravel repo |
 | **M1** | Detection and evidence (2 weeks) | Stack detection, auto-generated detector config, text search, git history, tiers, `scupper report` (Markdown/JSON) | Report on 5 partner repos; owners agree that at least 95% of tier A items are dead |
-| **M2** | Deterministic removal and verify (2 weeks) | ts-morph and php-parser/Rector sidecars, dependency removal, sandboxed build/test, change-set grouping, branch per change set (no PR yet) | Tier A change sets build and pass tests on partner repos with no agent involved |
+| **E1–E5** | Own analysis engine (see [ENGINE.md](ENGINE.md)) | TS/JS module graph, framework plugins, PHP + Laravel, dependencies, light type inference | Every difference from knip/shipmonk on the benchmark is reviewed and explained; the adapters are removed |
+| **M2** | Deterministic removal and verify (2 weeks) | Span-based removal from the engine's index, dependency removal, sandboxed build/test, change-set grouping, branch per change set (no PR yet) | Tier A change sets build and pass tests on the test repos with no agent involved |
 | **M3** | Agents (2 weeks) | Remover cascade pass, scoped fixers, 4 reviewers, deletion-only policy, budgets, adversarial tests | Seeded benchmark: tier A precision ≥98%; policy blocks 100% of injected "add code" attempts |
-| **M4** | PRs and pilot (2 weeks) | PR writer with evidence table, CODEOWNERS routing, GitHub Action, journal links, `scupper replay` | 40+ PRs opened on partner repos; metrics dashboard (merge rate, cost, reverts) |
-| **M5** | Runtime evidence (1–2 weeks) | Laravel usage package and log connector, Sentry/PostHog connectors, tier promotion | Routes and jobs reach tier A with 90-day evidence on one partner |
+| **M4** | PRs (2 weeks) | PR writer with evidence table, CODEOWNERS routing, GitHub Action, journal links | 40+ PRs opened on the test repos; merge rate, cost and reverts measured |
+| **M5** | Runtime evidence (1–2 weeks) | Optional Laravel usage middleware and log reader, tier promotion | Routes and jobs reach tier A with 90-day evidence on one repo |
 
-That's about 10 to 11 weeks to a pilot-ready v1. M0–M2 are useful on their own: the report from M1 and deterministic PRs from M2 are a better knip/shipmonk with zero config.
+The engine milestones come first, because removal (M2) needs the engine's exact spans. Each milestone is useful on its own: a report from our own engine is already a zero-config detector.
 
 ## 10. After v1
 
 - **v2:**
-  - Python adapter (vulture plus an LLM to filter its noise).
-  - Cross-vendor and homegrown **stale feature-flag cleanup** using PolyglotPiranha. Inputs: LaunchDarkly, Unleash, Statsig and PostHog APIs, or a "flags.json" for homegrown systems.
-  - A GitHub App.
-  - An org-wide dashboard.
+  - Python, in the engine (tree-sitter grammar plus our own indexer and framework plugins).
+  - **Stale feature-flag cleanup** with our own boolean simplification: homegrown flags from a "flags.json", and flag-platform APIs where people want them.
+  - A GitHub Action that runs it on a schedule.
 - **v3:**
   - Cross-repo reachability: backend routes with no frontend or mobile caller, from OpenAPI and traffic.
   - Ruby, using Coverband runtime data.
   - Staged auto-merge for narrow high-confidence classes (unused dependencies, unused private methods with 90-day zero hits), behind Jackline approvals and an org opt-in.
-- **Later:** Java through OpenRewrite (partner rather than compete), and Go through `deadcode`.
+- **Later:** Java, Go, Ruby and C as engine languages, as people ask for them.
 
-## 11. Business model (to validate)
-
-- **Open-source core.** The CLI and the report (M1) are open source, MIT like Jackline. Their job is adoption: knip-level bottom-up reach, and a funnel into Jackline.
-- **Paid tier:**
-  - The PR agent (remove, heal, review, PR).
-  - Runtime connectors.
-  - The org dashboard.
-  - Self-hosted / bring-your-own-model.
-  - Audit export of journals.
-- **Pricing hypothesis:** a platform fee by codebase size (per 100k LOC, Sonar-style) plus **$10–30 per merged PR**, with a monthly cap. Unmerged PRs are free. That aligns us with the reviewer's time.
-- **Proof to collect in the pilot:** merge rate, cost per PR, hours saved per PR (ask reviewers), and whether AppSec approval moved faster because of the deletion-only policy and replayable journal. The last one tests the Jackline-differentiation hypothesis from the research.
-
-## 12. Risks
+## 11. Risks
 
 | Risk | Likelihood | Mitigation |
 |---|---|---|
 | Wrong deletion reaches production (dynamic use the checks missed) | Medium | Tier C never touched; text-search safety net; reviewers; small PRs; easy revert; runtime evidence for wired code; track and publish revert rate |
 | Reviewers ignore or close PRs (fatigue) | High | Cap open PRs per repo; batch by owner; best-evidence-first ordering; one-question tier B |
-| Laravel magic defeats static analysis | High for routes/views/jobs | Lean on shipmonk's Laravel support; framework rules; keep these tier B until runtime data |
-| Sonar/Gitar or Moderne ship general dead-code PRs | Medium, 12–24 months | Move fast on PHP/Laravel, where nobody plays; publish a measured merge record; governance story |
+| Laravel magic defeats static analysis | High for routes/views/jobs | Our own Laravel plugin (routes, providers, conventions, Blade); keep these tier B until runtime data |
+| Our engine finds less than knip/shipmonk at first | High during E1–E5 | Benchmark against them in development; every gap reviewed; precision before recall |
 | Strict policy blocks legitimate follow-on edits (Jackline's utility cost) | Medium | Allow-list of follow-on edit shapes, measured on the benchmark; shrink the change set instead of failing |
 | Model cost creep | Low–medium | Jackline budgets per change set; deterministic first; cheap reviewers |
 | Jackline bugs undermine the "proof" claim | Medium | The known resume/replay bugs fixed in PR #2; remaining out-of-scope items (policy-version check in replay, journal truncation detection) fixed before we market audit-grade evidence |
 | Name conflict | Low | Check npm/PyPI/GitHub/trademark before going public |
 
-## 13. Decisions needed from you
+## 12. Decisions
 
-1. **Name:** Scupper (working), or one of the alternatives.
-2. **Design partners:** confirm which of your repos we can run on in shadow mode. Proposed: the two Laravel APIs and the Nuxt 4 shop and admin panel. Also confirm whether opening PRs on them is fine from M4.
-3. **Open source scope:** open-source the CLI and report (recommended) or keep everything private at first.
-4. **Repo:** a new private GitHub repo `fakiolinho/scupper`, created when M0 starts, or under a new org.
-5. **Model access for the pilot:** your Anthropic API key with a monthly cap. Proposed: $100 for M3–M4, enforced by Jackline budgets as well.
+Settled:
+- **Purpose:** free and open source (MIT).
+- **Analysis:** our own engine, with no third-party detectors at runtime. tree-sitter is used for parsing only.
+- **Repo:** private at `fakiolinho/scupper` until it's ready to publish.
 
-When these are settled, M0 starts.
+Open:
+1. **Name:** Scupper (working), or one of the alternatives. Check npm, PyPI and GitHub before publishing.
+2. **Test repos:** the two Laravel APIs, the two Nuxt shops and the admin panel, in shadow mode. Opening PRs on them from M4 needs the owners' OK.
+3. **Model key** for the agent milestones (M3–M4): your own, with a Jackline budget.

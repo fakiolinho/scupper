@@ -14,7 +14,7 @@ By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Set up
 
-You need Rust (stable, 1.85 or newer). Docker is only needed for verification.
+You need Rust (stable, 1.90 or newer). Docker is only needed for verification.
 
 ```bash
 git clone https://github.com/fakiolinho/scupper && cd scupper
@@ -51,3 +51,9 @@ uvx --with-requirements docs/requirements.txt mkdocs build --strict
 ```
 
 Add an entry to `CHANGELOG.md` under "Unreleased" for anything a user would notice.
+
+## Releasing
+
+1. Move the "Unreleased" entries in `CHANGELOG.md` under a new `## [x.y.z] - date` heading, and set `version` in the root `Cargo.toml` to match.
+2. Merge that, then tag the merge commit: `git tag vx.y.z && git push origin vx.y.z`.
+3. The Release workflow runs every check, builds the binaries, creates the GitHub Release from the changelog section, and publishes to crates.io if the `CARGO_REGISTRY_TOKEN` secret is set.

@@ -31,6 +31,15 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
 
+  msrv:
+    name: Builds on the minimum Rust (1.90)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.90
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --workspace --locked
+
   docs:
     name: Docs build
     runs-on: ubuntu-latest
@@ -45,7 +54,7 @@ jobs:
   all-checks:
     name: All checks passed
     if: always()
-    needs: [rust, docs]
+    needs: [rust, msrv, docs]
     runs-on: ubuntu-latest
     steps:
-      - run: '[ "${{ needs.rust.result }}" = success ] && [ "${{ needs.docs.result }}" = success ]'
+      - run: '[ "${{ needs.rust.result }}" = success ] && [ "${{ needs.msrv.result }}" = success ] && [ "${{ needs.docs.result }}" = success ]'

@@ -24,12 +24,13 @@ Scupper is a single Rust binary. Nothing else to install: no Node, PHP or Python
 
 ## Quick start
 
+Download a binary for macOS or Linux from the [latest release](https://github.com/fakiolinho/scupper/releases/latest), put `scupper` on your `PATH`, then:
+
 ```bash
-cargo install --git https://github.com/fakiolinho/scupper scupper   # Rust 1.85+
 scupper scan path/to/repo
 ```
 
-Or from a checkout: `cargo build --release`, then `target/release/scupper`.
+Or build it (Rust 1.90+): `cargo install --locked --git https://github.com/fakiolinho/scupper scupper`, or `cargo build --release` in a checkout.
 
 ```text
 Scanned /work/shop-api
@@ -74,7 +75,7 @@ Each set ends with a patch file and a pull request description (`prs/<set>.md`: 
 
 ## What it needs
 
-- **To build:** Rust 1.85 or newer.
+- **To build:** Rust 1.90 or newer.
 - **To run:** git. Docker for `scupper fix` verification.
 - **Your project doesn't need anything installed.** Two things help: with `vendor/` present, PHP members that installed packages call by name (framework hooks, package options) are recognised; and git history makes tier A possible.
 

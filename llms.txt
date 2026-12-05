@@ -2,7 +2,7 @@
 
 > Finds dead code and removes it with proof. One Rust binary with its own analysis engine (tree-sitter parsing; own indexing, resolution, framework entry points and whole-graph reachability) for TypeScript/JavaScript (Vue, Svelte, Nuxt, Next), PHP (Laravel) and Python (Django). Free and open source (MIT). Pre-1.0.
 
-Install: `cargo install --git https://github.com/fakiolinho/scupper scupper` (Rust 1.85+). Needs git; Docker for `scupper fix` verification. The scanned project needs nothing installed.
+Install: a binary from https://github.com/fakiolinho/scupper/releases/latest (macOS, Linux), or `cargo install --locked --git https://github.com/fakiolinho/scupper scupper` (Rust 1.90+). Needs git; Docker for `scupper fix` verification. The scanned project needs nothing installed.
 
 ## Commands
 

@@ -1,6 +1,6 @@
 # Scupper's analysis engine (design)
 
-> Status: **E1 and E4 done** (5 December 2026): TS/JS (Vue, Svelte), PHP (Laravel) and Python, in Rust under `engine/`, and now the default detector. Results: [E1-findings.md](E1-findings.md), [E4-findings.md](E4-findings.md) (unused npm, Composer and Python packages). Next: E5 (typed members). The original proposal follows.
+> Status: **E1 and E4 done** (5 December 2026): TS/JS (Vue, Svelte), PHP (Laravel) and Python, in Rust under `crates/scupper-engine`. The third-party detectors (knip, PHPStan with shipmonk) and the comparison tooling have been removed, and the whole of Scupper is now Rust. Results: [E1-findings.md](E1-findings.md), [E4-findings.md](E4-findings.md) (unused npm, Composer and Python packages). Next: E5 (typed members). The original proposal follows.
 >
 > Proposal, 5 December 2026. This replaces the third-party detectors (knip for TS/JS, PHPStan with shipmonk's dead-code-detector for PHP) with Scupper's own analysis. Until the engine matches them on our benchmark, they stay available as an **optional cross-check in development only**, never as a runtime dependency.
 
@@ -97,13 +97,13 @@ parse → index → resolve → entry points → reachability → candidates →
 
 ## Language of implementation
 
-**Rust** (decided 5 December 2026), as a standalone binary (`scupper-engine`) that prints candidate JSON. Three reasons:
+**Rust** (decided 5 December 2026), as a library crate (`scupper-engine`) that the `scupper` binary links; `scupper engine analyse` prints its candidate JSON. Three reasons:
 
-- **Install:** it can ship as one binary through npm, Composer, Homebrew or GitHub releases, so users of the languages it analyses don't need Python.
+- **Install:** it ships as one binary (cargo, and later Homebrew or GitHub releases), so users of the languages it analyses need no other runtime.
 - **Scale:** it stays fast and light on big monorepos.
 - **Fit:** tree-sitter is native to Rust, and Jackline's kernel is Rust too.
 
-The Python layer (evidence, tiers, reports, and later the agents) calls the binary.
+Since 5 December 2026 the rest of Scupper (evidence, tiers, reports, the journal and `fix`) is Rust too, in the `scupper` crate; the earlier Python layer is gone.
 
 ## Milestones (replacing M2 in PLAN.md)
 

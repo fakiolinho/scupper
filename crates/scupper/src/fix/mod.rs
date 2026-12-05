@@ -1,0 +1,369 @@
+//! `scupper fix`: remove tier A dead code, one verified change set at a time.
+//!
+//! Everything happens in private clones under `~/.scupper/fixes/<run>/`, never
+//! in your working tree:
+//!
+//! 1. clone the repository at HEAD and scan the clone;
+//! 2. group tier A candidates into change sets (by language and area, size-capped);
+//! 3. per set: clone, delete (deletion-only, proved), remove the imports the
+//!    deletion orphaned, commit, write a patch;
+//! 4. re-run the engine: what was removed must be gone, with no new parse errors;
+//! 5. verify in Docker against a baseline of the unmodified code; a failing set
+//!    is split in half (twice at most) to save the parts that pass;
+//! 6. with `--branches`, push each verified set to `scupper/<set>` in your
+//!    repository. That's the only write to it.
+//!
+//! The whole run is a Jackline run: each step is a scoped, budgeted, journaled tool.
+
+pub mod edit;
+pub mod plan;
+pub mod verify;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use jackline_core::entry::EffectClass;
+use serde_json::{Value, json};
+
+use crate::candidate::Candidate;
+use crate::journal::{Budget, Run};
+use crate::scan::{self, ScanResult};
+use plan::ChangeSet;
+
+pub const TOOLS: &[&str] = &["apply_change_set", "engine_recheck", "verify_checkout", "create_branch"];
+
+pub struct Options {
+    pub verify: bool,
+    pub branches: bool,
+    pub only: Vec<String>,
+    pub max_files: usize,
+}
+
+pub struct FixResult {
+    pub run_id: String,
+    pub origin: PathBuf,
+    pub scan: ScanResult,
+    pub workdir: PathBuf,
+    pub head: String,
+    pub sets: Vec<Value>,
+    pub skipped: Vec<Value>,
+    pub seconds: f64,
+}
+
+impl FixResult {
+    pub fn to_json(&self) -> Value {
+        json!({
+            "run_id": self.run_id,
+            "scan_run_id": self.scan.run_id,
+            "root": self.origin,
+            "head": self.head,
+            "workdir": self.workdir,
+            "sets": self.sets,
+            "skipped": self.skipped,
+            "seconds": (self.seconds * 10.0).round() / 10.0,
+        })
+    }
+}
+
+fn git(cwd: &Path, args: &[&str]) -> Result<String, String> {
+    let out = Command::new("git").args(args).current_dir(cwd).output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(format!("git {} failed: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+/// A private clone sharing objects with `source`. Installed packages are linked
+/// (read-only use by the evidence checks), never installed into the clone.
+fn clone(source: &Path, dest: &Path, link_from: &Path) -> Result<(), String> {
+    if dest.exists() {
+        std::fs::remove_dir_all(dest).map_err(|e| e.to_string())?;
+    }
+    std::fs::create_dir_all(dest.parent().unwrap()).map_err(|e| e.to_string())?;
+    let status = Command::new("git")
+        .args(["clone", "--quiet", "--shared"])
+        .arg(source)
+        .arg(dest)
+        .status()
+        .map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err(format!("git clone of {} failed", source.display()));
+    }
+    for d in ["node_modules", "vendor"] {
+        let src = link_from.join(d);
+        if src.is_dir() && !dest.join(d).exists() {
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(src.canonicalize().map_err(|e| e.to_string())?, dest.join(d))
+                .map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+fn apply_change_set(base: &Path, workdir: &Path, origin: &Path, set: &ChangeSet) -> Result<Value, String> {
+    let dest = workdir.join("sets").join(&set.name);
+    clone(base, &dest, origin)?;
+    let result = edit::apply(&dest, &set.candidates)?;
+    if result.removed.is_empty() {
+        return Ok(json!({ "name": set.name, "applied": false, "edit": result.to_json() }));
+    }
+    git(&dest, &["add", "-A"])?;
+    let mut msg = vec![format!("Remove {} unused item(s) ({})", result.removed.len(), set.name), String::new()];
+    msg.extend(result.removed.iter().map(|c| format!("- {} {}", c.kind, c.symbol)));
+    if !result.imports_removed.is_empty() {
+        msg.push(String::new());
+        msg.push(format!("Also removes {} import(s) only the removed code used.", result.imports_removed.len()));
+    }
+    msg.push(String::new());
+    msg.push("Found and removed by Scupper (deletion-only, verified against a baseline).".into());
+    git(
+        &dest,
+        &["-c", "user.name=Scupper", "-c", "user.email=scupper@localhost", "commit", "-q", "-m", &msg.join("\n")],
+    )?;
+    let patches = workdir.join("patches");
+    std::fs::create_dir_all(&patches).map_err(|e| e.to_string())?;
+    let patch = patches.join(format!("{}.patch", set.name));
+    std::fs::write(&patch, git(&dest, &["format-patch", "-1", "--stdout"])? + "\n").map_err(|e| e.to_string())?;
+    Ok(json!({
+        "name": set.name,
+        "applied": true,
+        "checkout": dest,
+        "commit": git(&dest, &["rev-parse", "HEAD"])?,
+        "patch": patch,
+        "shortstat": git(&dest, &["diff", "--shortstat", "HEAD~1", "HEAD"])?,
+        "edit": result.to_json(),
+    }))
+}
+
+fn engine_recheck(checkout: &Path, removed: &[Candidate], base_parse_errors: u64) -> Value {
+    let raw = scupper_engine::analyse(checkout, &["ts", "php", "py"]);
+    let found: Vec<(String, String)> = raw["candidates"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|c| (c["kind"].as_str().unwrap_or("").to_string(), c["symbol"].as_str().unwrap_or("").to_string()))
+        .collect();
+    let still: Vec<&str> = removed
+        .iter()
+        .filter(|r| r.kind != "file" && r.details.get("removal").and_then(Value::as_str) == Some("declaration"))
+        .filter(|r| found.contains(&(r.kind.clone(), r.symbol.clone())))
+        .map(|r| r.symbol.as_str())
+        .collect();
+    let parse_errors = parse_errors(&raw);
+    json!({
+        "ok": still.is_empty() && parse_errors <= base_parse_errors,
+        "still_reported": still,
+        "parse_errors": parse_errors,
+        "candidates_after": found.len(),
+    })
+}
+
+fn parse_errors(engine: &Value) -> u64 {
+    engine
+        .pointer("/stats/languages")
+        .or_else(|| engine.get("languages"))
+        .and_then(Value::as_object)
+        .map(|l| l.values().filter_map(|v| v["parse_errors"].as_u64()).sum())
+        .unwrap_or(0)
+}
+
+fn create_branch(repo: &Path, checkout: &Path, branch: &str) -> Result<Value, String> {
+    if git(repo, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")]).is_ok() {
+        return Err(format!("branch {branch} already exists in {}", repo.display()));
+    }
+    git(checkout, &["push", "--quiet", &repo.to_string_lossy(), &format!("HEAD:refs/heads/{branch}")])?;
+    Ok(json!({ "branch": branch, "commit": git(checkout, &["rev-parse", "HEAD"])? }))
+}
+
+struct Ctx<'a> {
+    base: &'a Path,
+    origin: &'a Path,
+    workdir: &'a Path,
+    opts: &'a Options,
+    parse_errors: u64,
+}
+
+fn agent(run: &mut Run, cx: &Ctx, sets: Vec<ChangeSet>) -> Result<Vec<Value>, String> {
+    let mut plans: std::collections::BTreeMap<String, Option<verify::Plan>> = Default::default();
+    let mut baselines: std::collections::BTreeMap<String, verify::Outcome> = Default::default();
+    let mut queue: std::collections::VecDeque<(ChangeSet, u32)> = sets.into_iter().map(|s| (s, 0)).collect();
+    let mut results = Vec::new();
+    let err = |e: crate::journal::JournalError| e.to_string();
+    while let Some((set, depth)) = queue.pop_front() {
+        let mut out =
+            json!({ "name": set.name, "language": set.language, "depth": depth, "size": set.candidates.len() });
+        let applied = run
+            .call(
+                "apply_change_set",
+                EffectClass::Idempotent,
+                json!({ "set": set.name, "candidates": set.candidates.iter().map(Candidate::id).collect::<Vec<_>>() }),
+                || apply_change_set(cx.base, cx.workdir, cx.origin, &set),
+            )
+            .map_err(err)?;
+        out["edit"] = applied.clone();
+        if applied["applied"] != true {
+            out["status"] = json!("nothing to remove");
+            results.push(out);
+            continue;
+        }
+        let checkout = PathBuf::from(applied["checkout"].as_str().unwrap_or(""));
+        let removed_ids: Vec<&str> = applied
+            .pointer("/edit/removed")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let removed: Vec<Candidate> =
+            set.candidates.iter().filter(|c| removed_ids.contains(&c.id().as_str())).cloned().collect();
+        let recheck = run
+            .call("engine_recheck", EffectClass::ReadOnly, json!({ "checkout": checkout }), || {
+                Ok(engine_recheck(&checkout, &removed, cx.parse_errors))
+            })
+            .map_err(err)?;
+        out["recheck"] = recheck.clone();
+        let mut status = "edited".to_string();
+        if recheck["ok"] != true {
+            status = "failed: the engine still reports what was removed, or parse errors appeared".into();
+        } else if cx.opts.verify {
+            let mut problems: Vec<String> = Vec::new();
+            let mut proven = false;
+            let langs: std::collections::BTreeSet<String> = set.candidates.iter().map(|c| c.language.clone()).collect();
+            for lang in langs {
+                let plan = plans.entry(lang.clone()).or_insert_with(|| verify::plan_for(cx.base, &lang)).clone();
+                let Some(plan) = plan else { continue };
+                if !baselines.contains_key(&lang) {
+                    let b = run
+                        .call(
+                            "verify_checkout",
+                            EffectClass::ReadOnly,
+                            json!({ "checkout": cx.base, "plan": plan }),
+                            || {
+                                verify::run(cx.base, &plan, Duration::from_secs(3600))
+                                    .map(|o| serde_json::to_value(o).unwrap())
+                            },
+                        )
+                        .map_err(err)?;
+                    baselines.insert(lang.clone(), serde_json::from_value(b).map_err(|e| e.to_string())?);
+                }
+                let base = &baselines[&lang];
+                out["baseline"][&lang] = json!({
+                    "install_ok": base.install_ok,
+                    "checks": base.checks,
+                    "log_tail": if base.install_ok { String::new() } else { base.log_tail.chars().rev().take(1500).collect::<Vec<_>>().into_iter().rev().collect() },
+                });
+                if !verify::comparable(base) {
+                    continue;
+                }
+                let after_v = run
+                    .call(
+                        "verify_checkout",
+                        EffectClass::ReadOnly,
+                        json!({ "checkout": checkout, "plan": plan }),
+                        || {
+                            verify::run(&checkout, &plan, Duration::from_secs(3600))
+                                .map(|o| serde_json::to_value(o).unwrap())
+                        },
+                    )
+                    .map_err(err)?;
+                let after: verify::Outcome = serde_json::from_value(after_v).map_err(|e| e.to_string())?;
+                let why = verify::judge(base, &after);
+                out["verify"][&lang] = json!({ "ok": why.is_empty(), "problems": why, "checks": after.checks, "log_tail": if why.is_empty() { String::new() } else { after.log_tail.clone() } });
+                problems.extend(why);
+                proven = true;
+            }
+            if !problems.is_empty() {
+                status = format!("failed: {}", problems.join("; "));
+                if set.candidates.len() > 1 && depth < 2 {
+                    let half = set.candidates.len() / 2;
+                    for (i, part) in
+                        [set.candidates[..half].to_vec(), set.candidates[half..].to_vec()].into_iter().enumerate()
+                    {
+                        queue.push_back((
+                            ChangeSet {
+                                name: format!("{}.{}", set.name, i + 1),
+                                language: set.language.clone(),
+                                area: set.area.clone(),
+                                candidates: part,
+                            },
+                            depth + 1,
+                        ));
+                    }
+                    status.push_str(" (split in two and retried)");
+                }
+            } else if proven {
+                status = "verified".into();
+            } else {
+                status = "unverified: the baseline had no passing checks to compare against".into();
+            }
+        }
+        out["status"] = json!(status);
+        if cx.opts.branches && status == "verified" {
+            let branch = format!("scupper/{}", set.name);
+            out["branch"] = run
+                .call(
+                    "create_branch",
+                    EffectClass::Irreversible,
+                    json!({ "repo": cx.origin, "branch": branch }),
+                    || create_branch(cx.origin, &checkout, &branch),
+                )
+                .map_err(err)?;
+        }
+        results.push(out);
+    }
+    Ok(results)
+}
+
+pub fn fix(root: &Path, journal: &Path, home: &Path, opts: Options) -> Result<FixResult, String> {
+    let started = Instant::now();
+    let origin = root.canonicalize().map_err(|_| format!("not a directory: {}", root.display()))?;
+    if !origin.join(".git").exists() {
+        return Err(format!("{} isn't a git repository: scupper fix works on commits", origin.display()));
+    }
+    let run_id = scan::new_run_id("fix");
+    let workdir = home.join("fixes").join(&run_id);
+    let base = workdir.join("base");
+    clone(&origin, &base, &origin)?;
+    let head = git(&base, &["rev-parse", "HEAD"])?;
+
+    // Scan the clone, so spans match exactly the code being edited.
+    let scanned = scan::scan(&base, journal)?;
+    let mut removable = Vec::new();
+    let mut skipped = Vec::new();
+    for c in scanned.in_tier("A") {
+        match plan::removable(c) {
+            Some(why) => skipped.push(json!({ "id": c.id(), "kind": c.kind, "symbol": c.symbol, "why": why })),
+            None => removable.push(c.clone()),
+        }
+    }
+    let mut sets = plan::plan(&removable, opts.max_files, plan::MAX_LINES);
+    if !opts.only.is_empty() {
+        sets.retain(|s| opts.only.contains(&s.name));
+    }
+    let parse_errors = parse_errors(&scanned.engine);
+    let input = json!({ "root": origin, "head": head, "scan": scanned.run_id, "sets": sets.iter().map(|s| &s.name).collect::<Vec<_>>(), "verify": opts.verify, "branches": opts.branches });
+    let mut run =
+        Run::start(journal, &run_id, input, TOOLS, Budget { minutes: 360, steps: 400 }).map_err(|e| e.to_string())?;
+    let cx = Ctx { base: &base, origin: &origin, workdir: &workdir, opts: &opts, parse_errors };
+    let results = match agent(&mut run, &cx, sets) {
+        Ok(r) => r,
+        Err(e) => {
+            run.fail(&e);
+            return Err(format!("fix run {run_id} failed: {e}"));
+        }
+    };
+    run.finish(&json!({ "sets": results })).map_err(|e| e.to_string())?;
+    let out = FixResult {
+        run_id,
+        origin: origin.clone(),
+        scan: scanned,
+        workdir: workdir.clone(),
+        head,
+        sets: results,
+        skipped,
+        seconds: started.elapsed().as_secs_f64(),
+    };
+    let _ = std::fs::write(workdir.join("fix.json"), serde_json::to_string_pretty(&out.to_json()).unwrap());
+    Ok(out)
+}

@@ -18,6 +18,27 @@ pub fn is_source(path: &str) -> bool {
 pub struct Project {
     pub composer: Value,
     pub laravel: bool,
+    /// A route file calls `Auth::routes()`, which routes the `Auth\*Controller`s with no mention of them.
+    pub auth_routes: bool,
+}
+
+/// Does any file under `routes/` call `Auth::routes(`?
+fn calls_auth_routes(root: &Path) -> bool {
+    let mut stack = vec![root.join("routes")];
+    while let Some(d) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&d) else { continue };
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.extension().is_some_and(|x| x == "php")
+                && std::fs::read_to_string(&p).is_ok_and(|t| t.contains("Auth::routes("))
+            {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 impl Project {
@@ -30,7 +51,8 @@ impl Project {
                 laravel |= obj.contains_key("laravel/framework") || obj.contains_key("laravel/lumen-framework");
             }
         }
-        Project { composer, laravel }
+        let auth_routes = laravel && calls_auth_routes(root);
+        Project { composer, laravel, auth_routes }
     }
 }
 
@@ -692,6 +714,13 @@ fn entries(idx: &mut Index, files: &Files, project: &Project) {
             (r"^app/View/Components/", EntryMode::All, "Blade component class"),
         ] {
             rules.push((Regex::new(pattern).unwrap(), mode, why));
+        }
+        if project.auth_routes {
+            rules.push((
+                Regex::new(r"^app/Http/Controllers/Auth/").unwrap(),
+                EntryMode::All,
+                "routed by `Auth::routes()` (laravel/ui)",
+            ));
         }
     }
     for p in &php {

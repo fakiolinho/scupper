@@ -316,7 +316,8 @@ mod tests {
         // Used: guzzle (a class), acme/discovered (Laravel auto-discovery), the S3 flysystem adapter
         // (the `s3` driver in config/), phpunit (phpunit.xml). php and ext-* aren't packages.
         // Alive: 'UserController@index' routes, every method of framework-rooted classes,
-        // middleware `handle`, trait methods of a model, `self::RATE`, classes used from Blade.
+        // middleware `handle`, trait methods of a model, `self::RATE`, classes used from Blade,
+        // and `Auth\\*Controller`s routed only by `Auth::routes()`.
         // Commented-out references don't count.
     }
 

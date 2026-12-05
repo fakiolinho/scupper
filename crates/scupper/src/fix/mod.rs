@@ -10,13 +10,16 @@
 //! 4. re-run the engine: what was removed must be gone, with no new parse errors;
 //! 5. verify in Docker against a baseline of the unmodified code; a failing set
 //!    is split in half (twice at most) to save the parts that pass;
-//! 6. with `--branches`, push each verified set to `scupper/<set>` in your
-//!    repository. That's the only write to it.
+//! 6. write a pull request description for each verified set (`prs/<set>.md`);
+//! 7. with `--pr`, push each verified set to `scupper/<set>` on the repository's
+//!    `origin` remote and open a pull request; with `--branches`, push it to a
+//!    local branch instead. Those are the only writes outside the work directory.
 //!
 //! The whole run is a Jackline run: each step is a scoped, budgeted, journaled tool.
 
 pub mod edit;
 pub mod plan;
+pub mod pr;
 pub mod verify;
 
 use std::path::{Path, PathBuf};
@@ -31,11 +34,14 @@ use crate::journal::{Budget, Run};
 use crate::scan::{self, ScanResult};
 use plan::ChangeSet;
 
-pub const TOOLS: &[&str] = &["apply_change_set", "engine_recheck", "verify_checkout", "create_branch"];
+pub const TOOLS: &[&str] =
+    &["apply_change_set", "engine_recheck", "verify_checkout", "create_branch", "open_pull_request"];
 
 pub struct Options {
     pub verify: bool,
     pub branches: bool,
+    /// Open a pull request for each verified set (pushes to the `origin` remote).
+    pub pr: bool,
     pub only: Vec<String>,
     pub max_files: usize,
 }
@@ -193,6 +199,8 @@ fn create_branch(repo: &Path, checkout: &Path, branch: &str) -> Result<Value, St
 }
 
 struct Ctx<'a> {
+    run_id: &'a str,
+    scan: &'a ScanResult,
     base: &'a Path,
     origin: &'a Path,
     workdir: &'a Path,
@@ -323,7 +331,38 @@ fn agent(run: &mut Run, cx: &Ctx, sets: Vec<ChangeSet>) -> Result<Vec<Value>, St
             }
         }
         out["status"] = json!(status);
-        if cx.opts.branches && status.starts_with("verified") {
+        let verified = status.starts_with("verified");
+        if verified {
+            // The pull request description, written whether or not it's opened, so it can be reviewed.
+            let removed_ids: Vec<&str> = out
+                .pointer("/edit/edit/removed")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            let removed: Vec<&Candidate> =
+                set.candidates.iter().filter(|c| removed_ids.contains(&c.id().as_str())).collect();
+            let (title, body) = pr::describe(&out, &removed, cx.scan, cx.run_id);
+            let dir = cx.workdir.join("prs");
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let body_path = dir.join(format!("{}.md", set.name));
+            std::fs::write(&body_path, &body).map_err(|e| e.to_string())?;
+            out["pr_title"] = json!(title);
+            out["pr_body"] = json!(body_path);
+            if cx.opts.pr {
+                let branch = format!("scupper/{}", set.name);
+                out["pull_request"] = run
+                    .call(
+                        "open_pull_request",
+                        EffectClass::Irreversible,
+                        json!({ "repo": cx.origin, "branch": branch, "title": title }),
+                        || pr::open(cx.origin, &checkout, &branch, &title, &body_path),
+                    )
+                    .map_err(err)?;
+            }
+        }
+        if cx.opts.branches && verified {
             let branch = format!("scupper/{}", set.name);
             out["branch"] = run
                 .call(
@@ -366,10 +405,18 @@ pub fn fix(root: &Path, journal: &Path, home: &Path, opts: Options) -> Result<Fi
         sets.retain(|s| opts.only.contains(&s.name));
     }
     let parse_errors = parse_errors(&scanned.engine);
-    let input = json!({ "root": origin, "head": head, "scan": scanned.run_id, "sets": sets.iter().map(|s| &s.name).collect::<Vec<_>>(), "verify": opts.verify, "branches": opts.branches });
+    let input = json!({ "root": origin, "head": head, "scan": scanned.run_id, "sets": sets.iter().map(|s| &s.name).collect::<Vec<_>>(), "verify": opts.verify, "branches": opts.branches, "pr": opts.pr });
     let mut run =
         Run::start(journal, &run_id, input, TOOLS, Budget { minutes: 360, steps: 400 }).map_err(|e| e.to_string())?;
-    let cx = Ctx { base: &base, origin: &origin, workdir: &workdir, opts: &opts, parse_errors };
+    let cx = Ctx {
+        run_id: &run_id,
+        scan: &scanned,
+        base: &base,
+        origin: &origin,
+        workdir: &workdir,
+        opts: &opts,
+        parse_errors,
+    };
     let results = match agent(&mut run, &cx, sets) {
         Ok(r) => r,
         Err(e) => {

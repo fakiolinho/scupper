@@ -3,7 +3,7 @@
 //!     scupper scan [PATH]          dead-code candidates and how sure we are (tiers A/B/C)
 //!     scupper report [PATH]        the same, as a Markdown (or JSON) report for review
 //!     scupper replay RUN_ID        re-show a recorded scan offline (nothing runs)
-//!     scupper fix [PATH]           remove tier A dead code in verified change sets (patches; --branches)
+//!     scupper fix [PATH]           remove tier A dead code in verified change sets (patches; --pr, --branches)
 //!     scupper engine analyse PATH  the engine's raw JSON
 //!     scupper doctor               check what Scupper needs
 
@@ -94,9 +94,12 @@ enum Command {
         /// Skip the Docker verification (edits are still deletion-only and re-checked by the engine)
         #[arg(long)]
         no_verify: bool,
-        /// Push each verified change set to a `scupper/<set>` branch of the repository
+        /// Push each verified change set to a local `scupper/<set>` branch of the repository
         #[arg(long)]
         branches: bool,
+        /// Open a pull request for each verified change set (pushes `scupper/<set>` to the `origin` remote; needs `gh`)
+        #[arg(long, conflicts_with = "no_verify")]
+        pr: bool,
         /// Only these change sets (repeatable; names from a previous run)
         #[arg(long)]
         only: Vec<String>,
@@ -255,6 +258,11 @@ fn render_fix(r: &fix::FixResult) {
         if let Some(b) = s.pointer("/branch/branch").and_then(Value::as_str) {
             println!("      branch: {b}");
         }
+        if let Some(u) = s.pointer("/pull_request/url").and_then(Value::as_str) {
+            println!("      pull request: {u}");
+        } else if let Some(b) = s.get("pr_body").and_then(Value::as_str) {
+            println!("      pull request description: {b}");
+        }
     }
     if !r.skipped.is_empty() {
         println!("\n  {} tier A candidate(s) not removed automatically:", r.skipped.len());
@@ -315,8 +323,8 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 None => println!("{text}"),
             }
         }
-        Command::Fix { path, no_verify, branches, only, max_files, json } => {
-            let opts = fix::Options { verify: !no_verify, branches, only, max_files };
+        Command::Fix { path, no_verify, branches, pr, only, max_files, json } => {
+            let opts = fix::Options { verify: !no_verify, branches, pr, only, max_files };
             let r = fix::fix(&path, &journal, &home(), opts)?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&r.to_json()).unwrap());

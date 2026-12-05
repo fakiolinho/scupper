@@ -40,6 +40,10 @@ Remove tier A dead code as deletion-only, verified change sets, in private clone
 | `--no-verify` | | Skip Docker verification |
 | `--pr` | | Open a pull request per verified set (pushes `scupper/<set>` to `origin`; needs `gh`) |
 | `--branches` | | Push each verified set to a local `scupper/<set>` branch |
+| `--fixer` | | Let the CI fixer repair sets that fail verification (needs `ANTHROPIC_API_KEY`) |
+| `--fixer-model M` | `claude-opus-5-5` | The fixer's model |
+| `--fixer-budget USD` | 0.5 | Most the fixer may spend on one change set |
+| `--fixer-max USD` | 5 | Most the fixer may spend in the run |
 | `--only SET` | | Only these change sets (repeatable) |
 | `--max-files N` | 15 | Most files per change set |
 | `--json` | | Machine-readable output |

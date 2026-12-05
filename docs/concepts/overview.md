@@ -22,6 +22,6 @@ flowchart LR
 
 ## What Scupper doesn't do (yet)
 
-- It doesn't fix what verification catches. A set that fails stays out (split in half to save the rest); a CI fixer agent is next.
+- It doesn't rewrite code to make a removal work. The optional CI fixer (`--fixer`) can only restore items or delete lines that use removed code.
 - It doesn't use a model. Everything so far is deterministic. Agents (CI fixers, independent reviewers) come later, under Jackline budgets.
 - It doesn't remove dependencies. Unused packages are reported, never removed automatically.

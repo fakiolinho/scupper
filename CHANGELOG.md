@@ -10,6 +10,11 @@ All notable changes to Scupper are listed here. The format follows [Keep a Chang
 - **Verification on the project's own runtime:** Node from `.nvmrc`/`engines`, PHP from the locked Laravel version or `require.php`.
 - **Documentation site**, contributing guide, security policy, issue and pull request templates.
 
+### Fixed
+
+- **Laravel:** controllers routed only by laravel/ui's `Auth::routes()` are reachable; before, an app calling it could see them reported as unused.
+- **`scupper fix`:** the `node_modules`/`vendor` links in clones could be committed into a patch when `.gitignore` used `node_modules/` (which matches directories only). They're excluded now, and a commit that would add a file is refused.
+
 ### Changed
 
 - **Scupper is one Rust binary.** The CLI, evidence, tiers, report and journal moved from Python to Rust, in one Cargo workspace with the engine. Scan results are identical.

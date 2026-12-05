@@ -6,6 +6,8 @@ All notable changes to Scupper are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- **A database for PHP test suites.** Laravel suites that use MySQL get a fresh `mysql:8.0` container on a private network for every verification run, under the host names and credentials the project's `phpunit.xml` and env files use. Test suites are compared test by test (JUnit), so tests that already fail don't stop the rest from counting.
+
 - **`scupper fix`** (M2). Tier A candidates become change sets (at most 15 files and 300 lines, by language and area), applied in private clones as deletion-only edits (files, declarations with their docblocks, `export` keywords, then imports the removal left unused), re-checked by the engine, and verified in Docker against a baseline. Failing sets are split in half and retried. `--branches` pushes verified sets.
 - **Verification on the project's own runtime:** Node from `.nvmrc`/`engines`, PHP from the locked Laravel version or `require.php`.
 - **Documentation site**, contributing guide, security policy, issue and pull request templates.

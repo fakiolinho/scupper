@@ -8,7 +8,9 @@
 | API 2 | Laravel 8 + Vue | 29 | 11 | 26 | 0 | 3 | 1,583 | `php-lint`, `artisan-boot` | 5 min |
 | Admin | Vue 2 (Vue CLI 4) | 16 | 5 (9 after splits) | 14 | 2 | 0 | 806 | `build` | 48 min |
 | Shop 1 | Nuxt 4 | 0 | — | — | — | — | — | — | — |
-| Shop 2 | Nuxt 2 | 6 | | | | | | | |
+| Shop 2 | Nuxt 2 | 6 | 3 | 6 | 0 | 0 | 111 | `test` (Jest) | 7 min |
+
+Across the five repositories: **74 tier A candidates, 69 removed and verified by at least one check, 2 held back by verification, 3 re-checked by the engine only.**
 
 **Every edit was deletion-only and passed the engine re-check:** no parse errors, and the removed code was gone from the engine's results. No set changed behaviour that a check could see.
 
@@ -23,6 +25,7 @@ The removed code was dead. The failure is a style rule reacting to what's left, 
 - **Tests that need a database.** Both APIs' test suites need MySQL, so they fail on the untouched code too and can't count either way. In-memory SQLite doesn't help, because the migrations use MySQL-specific SQL. A database sidecar for verification is a follow-up.
 - **Routes that need secrets.** `php artisan route:list` fails on API 2's untouched code, because a service needs an API key at construction. That's why booting (`artisan-boot`) and listing routes (`artisan-routes`) are separate checks: booting still counts.
 - **A blocked package.** API 1's Composer install fails because Packagist blocks one locked package version, flagged as malicious. Scupper doesn't work around a registry block, so API 1 is verified by `php-lint` only. The package was also one of E4's unused dependencies.
+- **A build that already fails.** Shop 2's `build` fails on the untouched code, so it can't count either way; its Jest suite passes and proved all three sets.
 - **No scripts.** API 2's bundled Vue front end has no build, type-check or test script, so its three sets are re-checked by the engine only, and say so.
 
 ## Bugs found and fixed

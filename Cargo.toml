@@ -8,7 +8,7 @@ edition = "2024"
 license = "MIT"
 repository = "https://github.com/fakiolinho/scupper"
 homepage = "https://fakiolinho.github.io/scupper/"
-rust-version = "1.85"
+rust-version = "1.90"
 
 [workspace.dependencies]
 scupper-engine = { path = "crates/scupper-engine", version = "0.1.0" }

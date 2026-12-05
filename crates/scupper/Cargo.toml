@@ -7,6 +7,7 @@ license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 rust-version.workspace = true
+readme = "../../README.md"
 keywords = ["dead-code", "refactoring", "static-analysis", "laravel", "typescript"]
 categories = ["development-tools", "command-line-utilities"]
 

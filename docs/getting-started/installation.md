@@ -1,11 +1,24 @@
 # Installation
 
-Scupper is a single binary. You need **Rust 1.85 or newer** to build it.
+Scupper is a single binary.
 
-=== "From GitHub"
+=== "Prebuilt binary"
+
+    Download the archive for your system from the [latest release](https://github.com/fakiolinho/scupper/releases/latest): macOS (Apple Silicon or Intel) or Linux (x86_64 or arm64). Check it against `SHA256SUMS`, unpack it, and put `scupper` on your `PATH`:
 
     ```bash
-    cargo install --git https://github.com/fakiolinho/scupper scupper
+    tar -xzf scupper-v0.1.0-aarch64-apple-darwin.tar.gz
+    sudo mv scupper-v0.1.0-aarch64-apple-darwin/scupper /usr/local/bin/
+    ```
+
+    On macOS, a binary downloaded with a browser may need `xattr -d com.apple.quarantine /usr/local/bin/scupper` before its first run.
+
+=== "With cargo"
+
+    Needs **Rust 1.90 or newer**.
+
+    ```bash
+    cargo install --locked --git https://github.com/fakiolinho/scupper scupper
     ```
 
 === "From a checkout"

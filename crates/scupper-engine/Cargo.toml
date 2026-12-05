@@ -5,7 +5,11 @@ edition.workspace = true
 description = "Scupper's own dead-code analysis: parse, index, resolve, reachability for TS/JS, PHP and Python"
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
 rust-version.workspace = true
+readme = "../../README.md"
+keywords = ["dead-code", "static-analysis", "tree-sitter", "reachability"]
+categories = ["development-tools"]
 
 [dependencies]
 tree-sitter = "0.27"

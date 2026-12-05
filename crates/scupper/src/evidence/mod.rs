@@ -304,7 +304,14 @@ pub fn gather(root: &Path, candidates: &[Candidate], config: &Config, laravel_ap
             // References from the candidate's own file don't count: the engine already analysed those.
             let mut exclude = dead_files.clone();
             exclude.insert(c.file.clone());
-            let (mut hits, mut total) = index.search(&pattern, &exclude, None, 5);
+            // Typed accesses the engine resolved to other classes aren't references to this one.
+            let explained: HashSet<String> = c
+                .details
+                .get("explained_refs")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+                .unwrap_or_default();
+            let (mut hits, mut total) = index.search_ignoring(&pattern, &exclude, &explained, None, 5);
             if c.language == "php" && c.kind == "property" {
                 // Public properties of mailables, notifications and components become `$name` in Blade views.
                 let name = c.symbol.rsplit("::").next().unwrap_or("").trim_start_matches('$');

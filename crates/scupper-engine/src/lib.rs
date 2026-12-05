@@ -137,6 +137,9 @@ fn overridden(idx: &Index, fqn: &std::collections::HashMap<String, Vec<usize>>, 
     out
 }
 
+/// A typed access: where it is (`path:line`), and the classes it can reach (`None`: not certain).
+type TypedSite = (String, Option<Vec<usize>>);
+
 fn candidates(idx: &Index, reach: &mut Reach) -> Vec<Value> {
     let mut out = Vec::new();
     // Python: dead members per class, so a removal never leaves an empty class body.
@@ -153,6 +156,22 @@ fn candidates(idx: &Index, reach: &mut Reach) -> Vec<Value> {
     for (id, d) in idx.decls.iter().enumerate() {
         if let Some(q) = &d.fqn {
             fqn.entry(q.to_lowercase()).or_default().push(id);
+        }
+    }
+    // PHP typed accesses by member name: where they are, and which classes they can reach
+    // (`None`: not certain). Evidence uses them to discount text matches that are calls to
+    // other classes' members of the same name.
+    let mut typed: std::collections::HashMap<&str, Vec<TypedSite>> = std::collections::HashMap::new();
+    let mut memo: std::collections::HashMap<(String, String), Option<Vec<usize>>> = std::collections::HashMap::new();
+    for file in &idx.files {
+        for u in &file.uses {
+            if let UseKind::TypedMember { class, name, line } = &u.kind {
+                let targets = memo
+                    .entry((class.to_lowercase(), name.clone()))
+                    .or_insert_with(|| reach.typed_targets(class, name))
+                    .clone();
+                typed.entry(name.as_str()).or_default().push((format!("{}:{line}", file.path), targets));
+            }
         }
     }
     for (f, file) in idx.files.iter().enumerate() {
@@ -228,6 +247,28 @@ fn candidates(idx: &Index, reach: &mut Reach) -> Vec<Value> {
             }
             let (kind, reason) = if exported_ts {
                 (export_kind, "exported, but no reachable code imports or uses it")
+            } else if let Some(p) = d.parent
+                && file.lang == Lang::Php
+            {
+                let explained: Vec<&str> = typed
+                    .get(d.name.as_str())
+                    .into_iter()
+                    .flatten()
+                    .filter(|(_, t)| t.as_ref().is_some_and(|t| !t.contains(&p)))
+                    .map(|(at, _)| at.as_str())
+                    .take(200)
+                    .collect();
+                if explained.is_empty() {
+                    (kind_name(d, file.lang), "nothing reachable uses this member by name")
+                } else {
+                    let mut c = candidate(
+                        kind_name(d, file.lang),
+                        "members of this name are only used on other classes (receiver types are certain there)",
+                    );
+                    c["details"]["explained_refs"] = json!(explained);
+                    out.push(c);
+                    continue;
+                }
             } else if d.parent.is_some() {
                 (kind_name(d, file.lang), "nothing reachable uses this member by name")
             } else {
@@ -307,6 +348,7 @@ mod tests {
             &[
                 ("file", "app/Http/Controllers/LegacyController.php"),
                 ("method", "App\\Http\\Middleware\\Trim::unusedHelper"),
+                ("method", "App\\Reports\\Mailer::archive"),
                 ("method", "App\\Services\\Billing::refund"),
                 ("method", "App\\Services\\Billing::unusedPrivate"),
                 ("method", "App\\Support\\Presenter::other"),
@@ -318,6 +360,9 @@ mod tests {
         // Alive: 'UserController@index' routes, every method of framework-rooted classes,
         // middleware `handle`, trait methods of a model, `self::RATE`, classes used from Blade,
         // and `Auth\*Controller`s routed only by `Auth::routes()`.
+        // Typed accesses (E5): `$this->archive()` in Reports doesn't keep Mailer::archive alive,
+        // but typed properties and parameters reach overrides and implementations, and closures,
+        // reassigned variables and names `__call` may forward stay name-based.
         // Commented-out references don't count.
     }
 

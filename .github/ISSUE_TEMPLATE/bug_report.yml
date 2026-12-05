@@ -1,0 +1,42 @@
+name: Bug report
+description: Something doesn't work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Live code in tier A has [its own template](https://github.com/fakiolinho/scupper/issues/new?template=false_positive.yml). **Security problems** go privately through [SECURITY.md](https://github.com/fakiolinho/scupper/blob/main/SECURITY.md).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you ran, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: How to reproduce
+      description: The command, and the smallest project that shows the problem.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Scupper version
+      placeholder: scupper --version
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: OS, and Docker version if it's about `scupper fix`
+      placeholder: macOS 15 (arm64), Docker 27.3
+    validations:
+      required: true

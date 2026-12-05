@@ -1,0 +1,45 @@
+# Scupper
+
+> Finds dead code and removes it with proof. One Rust binary with its own analysis engine (tree-sitter parsing; own indexing, resolution, framework entry points and whole-graph reachability) for TypeScript/JavaScript (Vue, Svelte, Nuxt, Next), PHP (Laravel) and Python (Django). Free and open source (MIT). Pre-1.0.
+
+Install: `cargo install --git https://github.com/fakiolinho/scupper scupper` (Rust 1.85+). Needs git; Docker for `scupper fix` verification. The scanned project needs nothing installed.
+
+## Commands
+
+- `scupper scan [PATH] [--json] [--tier A|B|C] [--kind KIND] [--limit N]`: candidates with a tier each.
+- `scupper report [PATH] [--run RUN_ID] [--format md|json] [--out FILE]`: a report for review.
+- `scupper replay RUN_ID`: re-show a recorded scan; nothing executes.
+- `scupper fix [PATH] [--no-verify] [--only SET] [--max-files N] [--branches] [--json]`: remove tier A as deletion-only change sets in private clones under ~/.scupper/fixes/, re-checked by the engine and verified in Docker against a baseline. Ends with patches; `--branches` pushes `scupper/<set>`.
+- `scupper engine analyse PATH`, `scupper engine unused-imports PATH`: the engine alone (JSON).
+- `scupper doctor`: check git and Docker.
+
+## Tiers
+
+- A: no references, not framework-wired, older than 30 days. Removed by `fix`.
+- B: probably dead, one question first (recent change, enum case, Eloquent relationship, controller without a route, dependency, ...). Never removed.
+- C: keep (text reference, route, framework convention, package hook, keep rule).
+
+## Keeping code
+
+A comment containing `@scupper-keep` right above a declaration, or `scupper.toml`:
+
+```toml
+[scan]
+min_age_days = 30
+[keep]
+symbols = ["App\\Legacy\\*", "src/sdk/*"]
+marker = "@scupper-keep"
+```
+
+## Guarantees
+
+- Never writes to the scanned repository; `fix` works in clones.
+- Edits are deletion-only: every edited file is a subsequence of the original.
+- Every scan and fix is a journaled Jackline run (~/.scupper/journal.db) and can be replayed offline.
+- Unused dependencies are reported, never removed automatically.
+
+## Docs
+
+- https://fakiolinho.github.io/scupper/
+- CLI reference: https://fakiolinho.github.io/scupper/reference/cli/
+- JSON output: https://fakiolinho.github.io/scupper/reference/json-output/

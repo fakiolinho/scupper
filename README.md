@@ -1,8 +1,12 @@
 # Scupper
 
-Scupper finds dead code and removes it with proof. It opens small, verified pull requests that a reviewer can approve in under two minutes.
+[![Checks](https://github.com/fakiolinho/scupper/actions/workflows/checks.yml/badge.svg)](https://github.com/fakiolinho/scupper/actions/workflows/checks.yml) [![Docs](https://img.shields.io/badge/docs-fakiolinho.github.io%2Fscupper-blue)](https://fakiolinho.github.io/scupper/) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-Scupper is free and open source. Today it finds candidates with [knip](https://knip.dev) (TypeScript/JavaScript) and [PHPStan](https://phpstan.org) with [shipmonk's dead-code-detector](https://github.com/shipmonk-rnd/dead-code-detector) (PHP). Its own analysis engine will replace them, so Scupper won't depend on other tools' analysis: see [docs/ENGINE.md](docs/ENGINE.md). On top of finding dead code, it does what detectors don't:
+Scupper finds dead code and removes it with proof: small, deletion-only, verified change sets that a reviewer can approve in under two minutes.
+
+Scupper is free and open source. It finds dead code in **TypeScript/JavaScript (Vue, Svelte), PHP (Laravel) and Python** with its own analysis engine, written in Rust: tree-sitter for parsing, then Scupper's own indexing, module resolution, framework entry points and whole-graph reachability. See [docs/ENGINE.md](docs/ENGINE.md). It doesn't need your project installed (no `node_modules`, `vendor/` or virtualenv), and it analyses a typical app in under a second.
+
+On top of finding dead code, it does what detectors don't:
 
 - complete removal, including code that only the dead code used;
 - build and test verification in a sandbox;
@@ -10,22 +14,27 @@ Scupper is free and open source. Today it finds candidates with [knip](https://k
 - independent reviewers;
 - an evidence table in every PR.
 
-Every step runs inside [Jackline](https://github.com/fakiolinho/jackline), which enforces three things: model spend per PR is capped, the agent can only delete code, and every PR links a replayable record of how it was made.
+Every step runs inside [Jackline](https://github.com/fakiolinho/jackline): each step is a granted tool effect under a budget, journaled before and after it runs, so every scan and fix can be replayed offline and shows exactly what it saw and did.
 
-> **Status: M1 (scan and report).** Scupper finds candidates, checks the evidence and gives each one a confidence tier. Nothing is removed yet. See [docs/PLAN.md](docs/PLAN.md) for the roadmap and [docs/M1-findings.md](docs/M1-findings.md) for results on real repositories.
+Scupper is a single Rust binary. Nothing else to install: no Node, PHP or Python, and your project doesn't need its dependencies installed. Docker is only needed to verify removals.
+
+> **Status: M2 (removal).** `scupper scan` finds candidates and gives each one a confidence tier; `scupper fix` removes tier A candidates as small, deletion-only change sets in private clones and verifies each one in Docker. Opening pull requests comes next. See [docs/PLAN.md](docs/PLAN.md) for the roadmap and the `docs/*-findings.md` files for results on real repositories.
+
+**Documentation: [fakiolinho.github.io/scupper](https://fakiolinho.github.io/scupper/)**
 
 ## Quick start
 
 ```bash
-uv tool install git+https://github.com/fakiolinho/scupper   # or: uv sync && .venv/bin/scupper
-scupper doctor
+cargo install --git https://github.com/fakiolinho/scupper scupper   # Rust 1.85+
 scupper scan path/to/repo
 ```
+
+Or from a checkout: `cargo build --release`, then `target/release/scupper`.
 
 ```text
 Scanned /work/shop-api
   stack: PHP (laravel 10)
-  run:   scan-20261205-172045-fb9015  (24.0s; replay with `scupper replay scan-20261205-172045-fb9015`)
+  run:   scan-20261205-172045-fb9015  (2.1s; replay with `scupper replay scan-20261205-172045-fb9015`)
 
 310 candidates
                       A     B     C
@@ -39,36 +48,47 @@ Scanned /work/shop-api
 ```bash
 scupper report path/to/repo --out dead-code.md     # Markdown report for review
 scupper report --run scan-20261205-172045-fb9015   # report on a recorded scan, without rescanning
+scupper replay scan-20261205-172045-fb9015         # show a recorded scan again; nothing runs
+scupper fix path/to/repo                           # remove tier A, verified, in private clones
+scupper engine analyse path/to/repo                # the engine on its own, as JSON
+scupper doctor                                     # check git and Docker
 ```
 
-Useful options:
+Useful `scan` options:
 
 - `--json`: every candidate, with its tier, the reasons and all the evidence.
 - `--tier A`: show one tier only.
 - `--kind method`: show one kind only.
 - `--limit 0`: show counts only.
 
-`scupper replay RUN_ID` shows a recorded scan again without running any detector.
+## Removing dead code: `scupper fix`
+
+`scupper fix` scans again, then removes tier A candidates in small change sets:
+
+1. **Plan.** Candidates are grouped by language and area (the first two directories), at most 15 files and 300 lines per set, keeping each file's candidates together.
+2. **Edit.** Each set is applied in its own clone under `~/.scupper/fixes/<run>/`. The edit is deterministic and deletion-only: whole files, whole declarations (with their docblock, comments and decorators), or just an `export` keyword, plus imports the removal left unused. Scupper checks that the result is a strict subsequence of the original text, so nothing is ever added or rewritten.
+3. **Re-check.** The engine runs again on the edited clone: it must parse cleanly and no longer report the removed code.
+4. **Verify.** In Docker, against a baseline of the untouched code: install, then type check, build and tests (TS/JS); lint, `artisan` and PHPUnit or Pest (PHP); compile and pytest (Python). A set passes if every check that passed on the baseline still passes. A failing set is split in half and retried.
+
+Each set ends with a patch file. Your repository is never written to. `--branches` pushes each verified set to a `scupper/<set>` branch; `--no-verify` skips Docker; `--only <set>` reruns chosen sets.
 
 ## What it needs
 
-- **For TypeScript/JavaScript:** Node, using the version in the repo's `.nvmrc` or `engines`. Scupper picks it from nvm if your PATH has a different one. The project's `node_modules` must be installed.
-- **For PHP:** `php` and `composer`. The project's `vendor/` must be installed.
+- **To build:** Rust 1.85 or newer.
+- **To run:** git. Docker for `scupper fix` verification.
+- **Your project doesn't need anything installed.** Two things help: with `vendor/` present, PHP members that installed packages call by name (framework hooks, package options) are recognised; and git history makes tier A possible.
 
-Scupper installs its own pinned PHPStan and shipmonk into `~/.scupper/cache`, never into your project.
-
-Scupper never writes to the repository it scans. Its journal and cache live in `~/.scupper` (set `SCUPPER_HOME` to move them).
+Scupper never writes to the repository it scans. Its journal and work directories live in `~/.scupper` (set `SCUPPER_HOME` to move them).
 
 ## Candidate kinds
 
-| Kind | TS/JS (knip) | PHP (shipmonk) |
-|---|---|---|
-| `file` | unused files | — |
-| `export`, `type` | unused exports and types | — |
-| `method`, `property`, `constant` | — | unused class members |
-| `enum_member` | unused enum members | unused enum cases |
-| `class_member` | unused class members | other dead members |
-| `dependency`, `dev_dependency` | unused packages | — |
+| Kind | TS/JS | PHP | Python |
+|---|---|---|---|
+| `file` | unreachable files | unreachable files (unused classes) | unreachable modules |
+| `export`, `type` | unused exports and types, and exports only used in their own file | — | — |
+| `function`, `class`, `variable` | unused non-exported declarations | unused functions and classes in a used file | unused functions and classes |
+| `method`, `property`, `constant`, `enum_member` | unused class members | unused members and enum cases | unused methods |
+| `dependency`, `dev_dependency` | unused npm packages | unused Composer packages (needs `vendor/`) | unused PyPI packages (pyproject, requirements) |
 
 A candidate is what a detector reports, **not** proof that the code is safe to delete.
 
@@ -76,10 +96,10 @@ A candidate is what a detector reports, **not** proof that the code is safe to d
 
 Scupper checks the evidence for each candidate and gives it a tier:
 
-| Tier | Meaning | What happens later (M2+) |
+| Tier | Meaning | What happens |
 |---|---|---|
-| **A** | No references of any kind, not framework-wired, older than 30 days | Planned for removal automatically |
-| **B** | Probably dead, but one question first (the reason says which) | The PR asks the reviewer that question |
+| **A** | No references of any kind, not framework-wired, older than 30 days | Removed by `scupper fix` |
+| **B** | Probably dead, but one question first (the reason says which) | Reported with the question; not removed |
 | **C** | Keep: something references it, or it isn't the kind of code we remove | Never touched |
 
 The checks:
@@ -93,7 +113,7 @@ The checks:
 - **Installed packages:** a member that something in `vendor/` uses by name, such as a framework hook or a package option.
 - **Tooling:** test files, tool configs and packages that tools load by name.
 - **Git history:** code changed in the last 30 days, or with uncommitted changes, is never tier A.
-- **Detector health:** if a detector couldn't load the project's config, nothing from that run goes above tier B.
+- **Parse health:** if a file couldn't be parsed cleanly, candidates that depend on it don't go above tier B.
 
 ## Configuration (optional)
 
@@ -111,12 +131,16 @@ marker = "@scupper-keep"          # a comment right above a declaration keeps it
 ## Development
 
 ```bash
-uv sync
-uv run pytest                      # unit tests
-uv run pytest -m integration       # runs real knip and PHPStan on fixtures (needs node, php, composer)
-uv run pytest -m docker            # sandbox tests (needs Docker)
-uv run ruff check && uv run ruff format --check
+cargo test --workspace
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
 ```
+
+The workspace has two crates: `crates/scupper-engine` (the analysis engine, a library) and `crates/scupper` (the CLI: evidence, tiers, report, journal and fix).
+
+## Contributing
+
+False positives (live code in tier A) are the most valuable reports. See [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) for security problems.
 
 ## License
 

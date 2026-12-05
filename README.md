@@ -2,7 +2,7 @@
 
 Scupper finds dead code and removes it with proof. It opens small, verified pull requests that a reviewer can approve in under two minutes.
 
-It wraps the best existing detectors, [knip](https://knip.dev) for TypeScript/JavaScript and [PHPStan](https://phpstan.org) with [shipmonk's dead-code-detector](https://github.com/shipmonk-rnd/dead-code-detector) for PHP. On top of what they find, it adds what they leave out:
+Scupper is free and open source. Today it finds candidates with [knip](https://knip.dev) (TypeScript/JavaScript) and [PHPStan](https://phpstan.org) with [shipmonk's dead-code-detector](https://github.com/shipmonk-rnd/dead-code-detector) (PHP). Its own analysis engine will replace them, so Scupper won't depend on other tools' analysis: see [docs/ENGINE.md](docs/ENGINE.md). On top of finding dead code, it does what detectors don't:
 
 - complete removal, including code that only the dead code used;
 - build and test verification in a sandbox;

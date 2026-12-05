@@ -37,4 +37,6 @@ With `vendor/` installed, a member that any package names counts as used. That c
 
 ## Verification
 
-Checks run on the project's own PHP version (from the locked Laravel version). `artisan-boot` and `artisan-routes` are separate checks, because an application whose routes need secrets (a service with a required API key) still proves it boots. Tests that need MySQL fail on the baseline too, and so don't count; see [Verification](../concepts/verification.md).
+Checks run on the project's own PHP version (from the locked Laravel version). `artisan-boot` and `artisan-routes` are separate checks, because an application whose routes need secrets (a service with a required API key) still proves it boots.
+
+Test suites that use MySQL get a fresh MySQL 8 container for every run, reachable under the host names your `phpunit.xml` and env files use. Tests are compared one by one, so a few tests that fail without production secrets don't stop the rest from counting; see [Verification](../concepts/verification.md).

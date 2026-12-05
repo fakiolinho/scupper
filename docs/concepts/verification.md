@@ -6,7 +6,9 @@ Each change set is verified in Docker against a **baseline**: the same checks on
 
 > A set passes if every check that passed on the baseline still passes.
 
-A check that already failed (tests that need a database, a broken build) can't count for or against a change, so projects don't have to be perfectly green to benefit. A set's status names the checks that proved it:
+A check that already failed (a broken build) can't count for or against a change, so projects don't have to be perfectly green to benefit.
+
+**Test suites are compared test by test** when they report per-test results (PHPUnit and Pest, through JUnit). A suite where 8 of 602 tests already fail still proves something: the change set passes if none of the 594 tests that passed before fails now. The status says so: `verified (php test (594 of 602 tests))`. A set's status names the checks that proved it:
 
 ```text
 ✔ php-app-http-1: verified (php php-lint, php artisan-boot)
@@ -31,7 +33,7 @@ If the baseline has no passing checks at all, the set is **unverified** and says
     - **php-lint:** `php -l` on every PHP file.
     - **artisan-boot:** the application boots (`php artisan list`), for Laravel.
     - **artisan-routes:** every route resolves (`php artisan route:list`), for Laravel.
-    - **test:** PHPUnit or Pest.
+    - **test:** PHPUnit or Pest, compared test by test. When the suite uses MySQL (`DB_CONNECTION` in `phpunit.xml`, `.env.testing` or `.env.example`), a fresh `mysql:8.0` container runs next to it on a private network, under every host name the project uses (`DB_HOST`) and with the credentials `phpunit.xml` sets; `pdo_mysql` is built from the PHP image's bundled sources.
 
 === "Python"
 

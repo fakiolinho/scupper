@@ -30,6 +30,83 @@ pub struct Plan {
     pub env: BTreeMap<String, String>,
     /// Named Docker volumes for package caches.
     pub caches: BTreeMap<String, String>,
+    /// Containers the checks need (a database), started fresh for every run.
+    #[serde(default)]
+    pub services: Vec<Service>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Service {
+    pub image: String,
+    /// Host names the checks reach it by.
+    pub aliases: Vec<String>,
+    pub env: BTreeMap<String, String>,
+}
+
+/// `<env name="X" value="Y"/>` entries of a phpunit.xml.
+fn phpunit_env(root: &Path) -> BTreeMap<String, String> {
+    let text = ["phpunit.xml", "phpunit.xml.dist"]
+        .iter()
+        .find_map(|f| std::fs::read_to_string(root.join(f)).ok())
+        .unwrap_or_default();
+    let re = Regex::new(r#"<(?:env|server)\s+name="([A-Z_]+)"\s+value="([^"]*)""#).unwrap();
+    re.captures_iter(&text).map(|c| (c[1].to_string(), c[2].to_string())).collect()
+}
+
+/// `KEY=value` lines of a dotenv file.
+fn dotenv(path: &Path) -> BTreeMap<String, String> {
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.split_once('='))
+        .map(|(k, v)| (k.trim().to_string(), v.trim().trim_matches('"').to_string()))
+        .collect()
+}
+
+/// The MySQL a Laravel test suite expects, if it expects one: credentials from phpunit.xml
+/// (which may force them), host names from phpunit.xml and the env files.
+pub fn laravel_database(root: &Path) -> Option<(Service, BTreeMap<String, String>)> {
+    let unit = phpunit_env(root);
+    let testing = dotenv(&root.join(".env.testing"));
+    let example = dotenv(&root.join(".env.example"));
+    let connection = unit
+        .get("DB_CONNECTION")
+        .or(testing.get("DB_CONNECTION"))
+        .or(example.get("DB_CONNECTION"))
+        .cloned()
+        .unwrap_or_else(|| "mysql".into());
+    // `mysql_testing` and similar custom connections are MySQL too; sqlite needs nothing.
+    if !(connection.contains("mysql") || connection.contains("mariadb")) {
+        return None;
+    }
+    let database = unit.get("DB_DATABASE").cloned().unwrap_or_else(|| "testing".into());
+    let user = unit.get("DB_USERNAME").cloned().unwrap_or_else(|| "root".into());
+    let password = unit.get("DB_PASSWORD").cloned().unwrap_or_else(|| "scupper".into());
+    let host = unit.get("DB_HOST").cloned().unwrap_or_else(|| "scupper-db".into());
+    let mut aliases: Vec<String> = ["scupper-db".to_string(), host.clone()]
+        .into_iter()
+        .chain([testing.get("DB_HOST"), example.get("DB_HOST")].into_iter().flatten().cloned())
+        .filter(|h| !h.is_empty() && h != "127.0.0.1" && h != "localhost")
+        .collect();
+    aliases.sort();
+    aliases.dedup();
+    let mut db_env = map(&[("MYSQL_DATABASE", &database)]);
+    if user == "root" {
+        db_env.insert("MYSQL_ROOT_PASSWORD".into(), password.clone());
+    } else {
+        db_env.insert("MYSQL_ROOT_PASSWORD".into(), "scupper-root".into());
+        db_env.insert("MYSQL_USER".into(), user.clone());
+        db_env.insert("MYSQL_PASSWORD".into(), password.clone());
+    }
+    let app_env = map(&[
+        ("DB_CONNECTION", "mysql"),
+        ("DB_HOST", &host),
+        ("DB_PORT", "3306"),
+        ("DB_DATABASE", &database),
+        ("DB_USERNAME", &user),
+        ("DB_PASSWORD", &password),
+    ]);
+    Some((Service { image: "mysql:8.0".into(), aliases, env: db_env }, app_env))
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -39,7 +116,28 @@ pub struct Outcome {
     pub checks: BTreeMap<String, bool>,
     pub timed_out: bool,
     pub log_tail: String,
+    /// Per-test results of test checks that report them (JUnit), by check name.
+    #[serde(default)]
+    pub tests: BTreeMap<String, TestRun>,
 }
+
+/// One test suite run: how many tests ran, and which failed.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct TestRun {
+    pub total: u64,
+    pub failed: std::collections::BTreeSet<String>,
+}
+
+impl TestRun {
+    pub fn passed(&self) -> u64 {
+        self.total.saturating_sub(self.failed.len() as u64)
+    }
+}
+
+/// Summarise a JUnit report into `__SCUPPER_TESTS__`/`__SCUPPER_FAILED__` lines, with PHP itself.
+const JUNIT_SUMMARY: &str = r#"php -r '$x = @simplexml_load_file("/tmp/junit.xml"); if (!$x) exit(0); $n = 0; $f = []; foreach ($x->xpath("//testcase") as $t) { $n++; if (isset($t->failure) || isset($t->error)) { $f[] = $t["class"] . "::" . $t["name"]; } } echo "__SCUPPER_TESTS__ test $n " . count($f) . "
+"; foreach ($f as $id) { echo "__SCUPPER_FAILED__ test $id
+"; }'"#;
 
 fn read_json(path: &Path) -> Value {
     std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null)
@@ -105,6 +203,7 @@ pub fn ts_plan(root: &Path) -> Option<Plan> {
         checks,
         env: map(&[("CI", "true"), ("NODE_OPTIONS", "--max-old-space-size=3072")]),
         caches: map(&[("scupper-cache-npm", "/root/.npm"), ("scupper-cache-yarn", "/usr/local/share/.cache/yarn")]),
+        services: Vec::new(),
     })
 }
 
@@ -165,7 +264,30 @@ pub fn php_plan(root: &Path) -> Option<Plan> {
     if root.join("phpunit.xml").exists() || root.join("phpunit.xml.dist").exists() {
         let runner = if requires("pestphp/pest") { "vendor/bin/pest" } else { "vendor/bin/phpunit" };
         // Large suites exhaust PHP's default 128 MB.
-        checks.push(("test".into(), format!("php -d memory_limit=-1 {runner}")));
+        let mut test = format!("php -d memory_limit=-1 {runner}");
+        if let Some((_, env)) = laravel_database(root).filter(|_| requires("laravel/framework")) {
+            // The php images build pdo_mysql from bundled sources (no package downloads), then wait for MySQL.
+            let (h, u, pw) = (&env["DB_HOST"], &env["DB_USERNAME"], &env["DB_PASSWORD"]);
+            test = format!(
+                "(php -m | grep -qi pdo_mysql || docker-php-ext-install pdo_mysql >/dev/null 2>&1) && \
+                 for i in $(seq 1 60); do php -r 'try {{ new PDO(\"mysql:host={h};port=3306\", \"{u}\", \"{pw}\"); exit(0); }} catch (Throwable $e) {{ exit(1); }}' && break; sleep 2; done; \
+                 {test}"
+            );
+        }
+        // Per-test results, so a suite that already has a few failures still counts.
+        let test = format!(
+            "{test} --log-junit /tmp/junit.xml; rc=$?; {JUNIT_SUMMARY} > /tmp/test.results 2>/dev/null; exit $rc"
+        );
+        checks.push(("test".into(), test));
+    }
+    let database = if requires("laravel/framework") && checks.iter().any(|(n, _)| n == "test") {
+        laravel_database(root)
+    } else {
+        None
+    };
+    let mut env = map(&[("COMPOSER_CACHE_DIR", "/tmp/composer-cache"), ("APP_ENV", "testing")]);
+    if let Some((_, db)) = &database {
+        env.extend(db.clone());
     }
     Some(Plan {
         language: "php".into(),
@@ -174,8 +296,9 @@ pub fn php_plan(root: &Path) -> Option<Plan> {
         install_image: Some("composer:2".into()),
         install: "composer install --no-interaction --no-progress --ignore-platform-reqs --no-scripts".into(),
         checks,
-        env: map(&[("COMPOSER_CACHE_DIR", "/tmp/composer-cache"), ("APP_ENV", "testing")]),
+        env,
         caches: map(&[("scupper-cache-composer", "/tmp/composer-cache")]),
+        services: database.map(|(s, _)| vec![s]).unwrap_or_default(),
     })
 }
 
@@ -208,6 +331,7 @@ pub fn py_plan(root: &Path) -> Option<Plan> {
         checks,
         env: BTreeMap::new(),
         caches: map(&[("scupper-cache-pip", "/root/.cache/pip")]),
+        services: Vec::new(),
     })
 }
 
@@ -239,7 +363,7 @@ fn checks_script(plan: &Plan) -> String {
         .iter()
         .map(|(name, cmd)| {
             format!(
-                "( {cmd} ) > /tmp/{name}.log 2>&1; rc=$?; echo \"{MARK} {name} $rc\"; [ $rc -ne 0 ] && tail -n 40 /tmp/{name}.log"
+                "( {cmd} ) > /tmp/{name}.log 2>&1; rc=$?; echo \"{MARK} {name} $rc\"; [ -f /tmp/{name}.results ] && cat /tmp/{name}.results; [ $rc -ne 0 ] && tail -n 40 /tmp/{name}.log"
             )
         })
         .collect();
@@ -257,12 +381,26 @@ pub fn parse(plan: &Plan, output: &str, timed_out: bool) -> Outcome {
     let marks: BTreeMap<String, String> =
         re.captures_iter(output).map(|c| (c[1].to_string(), c[2].to_string())).collect();
     let tail: String = output.chars().rev().take(4000).collect::<Vec<_>>().into_iter().rev().collect();
+    let mut tests: BTreeMap<String, TestRun> = BTreeMap::new();
+    for line in output.lines() {
+        if let Some(rest) = line.strip_prefix("__SCUPPER_TESTS__ ") {
+            let parts: Vec<&str> = rest.split_whitespace().collect();
+            if let [check, total, _] = parts.as_slice() {
+                tests.entry(check.to_string()).or_default().total = total.parse().unwrap_or(0);
+            }
+        } else if let Some(rest) = line.strip_prefix("__SCUPPER_FAILED__ ")
+            && let Some((check, id)) = rest.split_once(' ')
+        {
+            tests.entry(check.to_string()).or_default().failed.insert(id.trim().to_string());
+        }
+    }
     Outcome {
         language: plan.language.clone(),
         install_ok: marks.get("install").map(String::as_str) == Some("0"),
         checks: plan.checks.iter().map(|(n, _)| (n.clone(), marks.get(n).map(String::as_str) == Some("0"))).collect(),
         timed_out,
         log_tail: tail,
+        tests,
     }
 }
 
@@ -270,12 +408,13 @@ pub fn parse(plan: &Plan, output: &str, timed_out: bool) -> Outcome {
 fn docker(
     plan: &Plan,
     image: &str,
+    network: &str,
     mounts: &[String],
     script: &str,
     timeout: Duration,
 ) -> Result<(String, bool), String> {
     let mut cmd = Command::new("docker");
-    cmd.args(["run", "--rm", "--network", "bridge", "--memory", "6g", "--security-opt", "no-new-privileges"]);
+    cmd.args(["run", "--rm", "--network", network, "--memory", "6g", "--security-opt", "no-new-privileges"]);
     for (k, v) in &plan.env {
         cmd.args(["-e", &format!("{k}={v}")]);
     }
@@ -307,25 +446,98 @@ fn docker(
     Ok((format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)), timed_out))
 }
 
+/// Start a plan's services on a private network. Returns the network and the containers to remove.
+fn start_services(plan: &Plan, tag: &str) -> Result<(String, Vec<String>), String> {
+    let network = format!("scupper-net-{tag}");
+    let out = Command::new("docker").args(["network", "create", &network]).output().map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(format!("docker network create failed: {}", String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    let mut started = Vec::new();
+    for (i, svc) in plan.services.iter().enumerate() {
+        let name = format!("scupper-svc-{tag}-{i}");
+        let mut cmd = Command::new("docker");
+        // No --rm: if it stops early, its exit status and logs are still there to report.
+        cmd.args(["run", "-d", "--name", &name, "--network", &network, "--memory", "2g"]);
+        for a in &svc.aliases {
+            cmd.args(["--network-alias", a]);
+        }
+        for (k, v) in &svc.env {
+            cmd.args(["-e", &format!("{k}={v}")]);
+        }
+        cmd.arg(&svc.image);
+        let out = cmd.output().map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            stop_services(&network, &started);
+            return Err(format!("couldn't start {}: {}", svc.image, String::from_utf8_lossy(&out.stderr).trim()));
+        }
+        started.push(name);
+    }
+    Ok((network, started))
+}
+
+fn stop_services(network: &str, containers: &[String]) {
+    for c in containers {
+        let _ = Command::new("docker").args(["rm", "-f", c]).output();
+    }
+    let _ = Command::new("docker").args(["network", "rm", network]).output();
+}
+
 /// Run a plan against a private copy of `checkout` in Docker (the checkout is mounted read-only).
+/// Services (a database) start fresh for each run, on a network only this run uses.
 pub fn run(checkout: &Path, plan: &Plan, timeout: Duration) -> Result<Outcome, String> {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let tag = format!("{}-{nanos}", std::process::id());
+    let (network, services) =
+        if plan.services.is_empty() { ("bridge".to_string(), Vec::new()) } else { start_services(plan, &tag)? };
+    let result = run_on(checkout, plan, timeout, &network, &tag);
+    // A service that stopped during the run (a database that couldn't start, say for lack of
+    // disk space) makes the results meaningless: say so instead of judging the change by them.
+    let dead: Vec<String> = services
+        .iter()
+        .zip(&plan.services)
+        .filter_map(|(name, svc)| {
+            let state = Command::new("docker")
+                .args(["inspect", "-f", "{{.State.Running}}", name])
+                .output()
+                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                .unwrap_or_default();
+            (state != "true").then(|| {
+                let logs = Command::new("docker").args(["logs", "--tail", "4", name]).output().ok();
+                let tail = logs
+                    .map(|o| format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))
+                    .unwrap_or_default();
+                format!("{} stopped during verification: {}", svc.image, tail.trim())
+            })
+        })
+        .collect();
+    if !services.is_empty() {
+        stop_services(&network, &services);
+    }
+    if !dead.is_empty() {
+        return Err(dead.join("; "));
+    }
+    result
+}
+
+fn run_on(checkout: &Path, plan: &Plan, timeout: Duration, network: &str, tag: &str) -> Result<Outcome, String> {
     let src = checkout.canonicalize().map_err(|e| e.to_string())?;
     let src_mount = format!("{}:/src:ro", src.display());
     let copy = "mkdir -p /work && cp -a /src/. /work/";
     let Some(install_image) = &plan.install_image else {
         let (text, timed_out) =
-            docker(plan, &plan.image, &[src_mount], &format!("{copy} && {}", script(plan)), timeout)?;
+            docker(plan, &plan.image, network, &[src_mount], &format!("{copy} && {}", script(plan)), timeout)?;
         return Ok(parse(plan, &text, timed_out));
     };
-    // Two containers on one work volume: install, then the checks.
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    let volume = format!("scupper-work-{}-{nanos}", std::process::id());
+    // Two containers on one work volume: install (on the default network), then the checks.
+    let volume = format!("scupper-work-{tag}");
     let work = format!("{volume}:/work");
     let started = std::time::Instant::now();
     let result = (|| {
         let (mut text, timed_out) = docker(
             plan,
             install_image,
+            "bridge",
             &[src_mount, work.clone()],
             &format!("{copy} && {}", install_script(plan)),
             timeout,
@@ -333,7 +545,7 @@ pub fn run(checkout: &Path, plan: &Plan, timeout: Duration) -> Result<Outcome, S
         if !timed_out {
             let left = timeout.saturating_sub(started.elapsed());
             let (checks, timed_out) =
-                docker(plan, &plan.image, std::slice::from_ref(&work), &checks_script(plan), left)?;
+                docker(plan, &plan.image, network, std::slice::from_ref(&work), &checks_script(plan), left)?;
             text.push_str(&checks);
             return Ok(parse(plan, &text, timed_out));
         }
@@ -352,14 +564,51 @@ pub fn judge(baseline: &Outcome, after: &Outcome) -> Vec<String> {
     for (name, ok) in &baseline.checks {
         if *ok && !after.checks.get(name).copied().unwrap_or(false) {
             problems.push(format!("{}: `{name}` passed before and fails now", after.language));
+        } else if !*ok && let Some(before) = baseline.tests.get(name).filter(|t| t.passed() > 0) {
+            // The suite already had failures: compare test by test.
+            match after.tests.get(name) {
+                None => problems.push(format!("{}: `{name}` didn't run to the end", after.language)),
+                Some(now) => {
+                    let new: Vec<&String> = now.failed.difference(&before.failed).collect();
+                    if !new.is_empty() {
+                        let shown: Vec<&str> = new.iter().take(5).map(|s| s.as_str()).collect();
+                        problems.push(format!(
+                            "{}: {} test(s) that passed before fail now: {}{}",
+                            after.language,
+                            new.len(),
+                            shown.join(", "),
+                            if new.len() > 5 { ", ..." } else { "" }
+                        ));
+                    } else if now.total + 10 < before.total {
+                        problems.push(format!(
+                            "{}: `{name}` ran {} tests, {} before",
+                            after.language, now.total, before.total
+                        ));
+                    }
+                }
+            }
         }
     }
     problems
 }
 
-/// Does the baseline prove anything? At least one check passed (lint needs no install).
+/// Does the baseline prove anything? At least one check passed (lint needs no install), or a
+/// test suite with some failures still had passing tests to compare.
 pub fn comparable(baseline: &Outcome) -> bool {
-    baseline.checks.values().any(|ok| *ok)
+    baseline.checks.values().any(|ok| *ok) || baseline.tests.values().any(|t| t.passed() > 0)
+}
+
+/// The checks that prove a change, as words: `php-lint`, `test (594 of 602 tests)`.
+pub fn evidence(baseline: &Outcome) -> Vec<String> {
+    baseline
+        .checks
+        .iter()
+        .filter_map(|(name, ok)| match baseline.tests.get(name) {
+            Some(t) if !*ok && t.passed() > 0 => Some(format!("{name} ({} of {} tests)", t.passed(), t.total)),
+            _ if *ok => Some(name.clone()),
+            _ => None,
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -375,6 +624,7 @@ mod tests {
             checks: vec![("php-lint".into(), "true".into()), ("test".into(), "vendor/bin/phpunit".into())],
             env: BTreeMap::new(),
             caches: BTreeMap::new(),
+            services: Vec::new(),
         }
     }
 
@@ -392,6 +642,52 @@ mod tests {
         // A failed install still leaves lint as evidence.
         let lint_only = parse(&p, &format!("{MARK} install 1\n{MARK} php-lint 0\n{MARK} test 1\n"), false);
         assert!(comparable(&lint_only));
+    }
+
+    #[test]
+    fn a_suite_with_failures_is_compared_test_by_test() {
+        let p = plan();
+        let run = |extra: &str| {
+            parse(
+                &p,
+                &format!(
+                    "{MARK} install 0\n{MARK} php-lint 0\n{MARK} test 1\n__SCUPPER_TESTS__ test 4 1\n__SCUPPER_FAILED__ test T::needs_secret\n{extra}"
+                ),
+                false,
+            )
+        };
+        let base = run("");
+        assert!(comparable(&base));
+        assert_eq!(evidence(&base), ["php-lint", "test (3 of 4 tests)"]);
+        assert!(judge(&base, &run("")).is_empty()); // the same test still fails: fine
+        let mut worse = run("__SCUPPER_FAILED__ test T::orders\n");
+        worse.tests.get_mut("test").unwrap().total = 4;
+        assert_eq!(judge(&base, &worse), ["php: 1 test(s) that passed before fail now: T::orders"]);
+        let crashed = parse(&p, &format!("{MARK} install 0\n{MARK} php-lint 0\n{MARK} test 255\n"), false);
+        assert_eq!(judge(&base, &crashed), ["php: `test` didn't run to the end"]);
+    }
+
+    #[test]
+    fn a_laravel_suite_gets_the_mysql_it_expects() {
+        let dir = tempfile::tempdir().unwrap();
+        // phpunit.xml forces credentials; the env files name the host the app uses.
+        std::fs::write(
+            dir.path().join("phpunit.xml"),
+            r#"<phpunit><php><env name="DB_DATABASE" value="testing" force="true"/><env name="DB_HOST" value="db" force="true"/><env name="DB_USERNAME" value="root" force="true"/></php></phpunit>"#,
+        )
+        .unwrap();
+        std::fs::write(dir.path().join(".env.example"), "DB_CONNECTION=mysql\nDB_HOST=mysql\nDB_DATABASE=shop\n")
+            .unwrap();
+        std::fs::write(dir.path().join(".env.testing"), "DB_CONNECTION=mysql_testing\n").unwrap();
+        let (svc, env) = laravel_database(dir.path()).unwrap();
+        assert_eq!(svc.image, "mysql:8.0");
+        assert_eq!(svc.aliases, ["db", "mysql", "scupper-db"]);
+        assert_eq!(svc.env["MYSQL_DATABASE"], "testing");
+        assert_eq!(svc.env["MYSQL_ROOT_PASSWORD"], env["DB_PASSWORD"]);
+        assert_eq!((env["DB_HOST"].as_str(), env["DB_USERNAME"].as_str()), ("db", "root"));
+        // A suite on SQLite needs nothing.
+        std::fs::write(dir.path().join("phpunit.xml"), r#"<env name="DB_CONNECTION" value="sqlite"/>"#).unwrap();
+        assert!(laravel_database(dir.path()).is_none());
     }
 
     #[test]

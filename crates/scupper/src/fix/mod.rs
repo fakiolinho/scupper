@@ -366,7 +366,7 @@ fn agent(run: &mut Run, cx: &Ctx, sets: Vec<ChangeSet>) -> Result<Vec<Value>, St
                 if !verify::comparable(base) {
                     continue;
                 }
-                evidence.extend(base.checks.iter().filter(|(_, ok)| **ok).map(|(n, _)| format!("{lang} {n}")));
+                evidence.extend(verify::evidence(base).into_iter().map(|e| format!("{lang} {e}")));
                 let after_v = run
                     .call(
                         "verify_checkout",

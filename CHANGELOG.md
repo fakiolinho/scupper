@@ -6,6 +6,7 @@ All notable changes to Scupper are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- **A database for PHP test suites.** Laravel suites that use MySQL get a fresh `mysql:8.0` container on a private network for every verification run, under the host names and credentials the project's `phpunit.xml` and env files use. Test suites are compared test by test (JUnit), so tests that already fail don't stop the rest from counting.
 - **CI fixer (M3, first agent).** `scupper fix --fixer` lets Claude repair a change set that fails verification. It can read and search the clone, restore a removed item, or delete whole lines that mention removed code; it can't write text. The result is proved deletion-only, re-checked by the engine and verified again, or discarded. Spend is capped per set (`--fixer-budget`) and per run (`--fixer-max`), priced from the API's usage, and each fixer run is journaled. Model: Claude Opus 5.5 by default (`--fixer-model`).
 
 - **Pull requests (M4, first part).** `scupper fix --pr` pushes each verified change set to `scupper/<set>` on `origin` and opens a pull request with the GitHub CLI. Every verified set also gets its description in `prs/<set>.md`: what's removed and why each item is dead, the checks before and after, replay and undo. Opening a pull request is journaled as an irreversible step and never overwrites an existing branch.

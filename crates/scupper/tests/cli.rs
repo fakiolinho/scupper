@@ -115,3 +115,22 @@ fn fix_removes_tier_a_in_private_clones_and_writes_patches() {
         Command::new("git").args(["branch", "--list", "scupper/*"]).current_dir(&root).output().unwrap().stdout;
     assert!(branches.is_empty());
 }
+
+#[test]
+fn fix_never_commits_the_linked_dependency_directories() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path().join("home");
+    let root = repo("ts", tmp.path());
+    // Installed dependencies, ignored the usual way (`dir/` matches directories, not links).
+    std::fs::create_dir_all(root.join("node_modules/left-pad")).unwrap();
+    std::fs::write(root.join("node_modules/left-pad/index.js"), "module.exports = 1;\n").unwrap();
+    std::fs::write(root.join(".gitignore"), "node_modules/\n").unwrap();
+    let r = json(&scupper(&home, &["fix", root.to_str().unwrap(), "--no-verify", "--json"]));
+    let sets = r["sets"].as_array().unwrap();
+    assert!(!sets.is_empty());
+    for s in sets {
+        assert_eq!(s["status"], "edited", "{s}");
+        let patch = std::fs::read_to_string(s["edit"]["patch"].as_str().unwrap()).unwrap();
+        assert!(!patch.contains("node_modules"), "{patch}");
+    }
+}

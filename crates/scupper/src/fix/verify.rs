@@ -164,7 +164,8 @@ pub fn php_plan(root: &Path) -> Option<Plan> {
     }
     if root.join("phpunit.xml").exists() || root.join("phpunit.xml.dist").exists() {
         let runner = if requires("pestphp/pest") { "vendor/bin/pest" } else { "vendor/bin/phpunit" };
-        checks.push(("test".into(), runner.into()));
+        // Large suites exhaust PHP's default 128 MB.
+        checks.push(("test".into(), format!("php -d memory_limit=-1 {runner}")));
     }
     Some(Plan {
         language: "php".into(),

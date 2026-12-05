@@ -90,13 +90,24 @@ fn clone(source: &Path, dest: &Path, link_from: &Path) -> Result<(), String> {
     if !status.success() {
         return Err(format!("git clone of {} failed", source.display()));
     }
+    let mut linked = String::new();
     for d in ["node_modules", "vendor"] {
         let src = link_from.join(d);
         if src.is_dir() && !dest.join(d).exists() {
             #[cfg(unix)]
             std::os::unix::fs::symlink(src.canonicalize().map_err(|e| e.to_string())?, dest.join(d))
                 .map_err(|e| e.to_string())?;
+            linked.push_str(&format!("/{d}\n"));
         }
+    }
+    // A `.gitignore` entry like `node_modules/` matches directories only, not
+    // these links: keep them out of every commit explicitly.
+    if !linked.is_empty() {
+        let exclude = dest.join(".git/info/exclude");
+        let mut text = std::fs::read_to_string(&exclude).unwrap_or_default();
+        text.push_str(&linked);
+        std::fs::create_dir_all(exclude.parent().unwrap()).map_err(|e| e.to_string())?;
+        std::fs::write(&exclude, text).map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -109,6 +120,11 @@ fn apply_change_set(base: &Path, workdir: &Path, origin: &Path, set: &ChangeSet)
         return Ok(json!({ "name": set.name, "applied": false, "edit": result.to_json() }));
     }
     git(&dest, &["add", "-A"])?;
+    // Deletion-only holds for the commit too: files may be modified or deleted, never added.
+    let staged = git(&dest, &["diff", "--cached", "--name-status"])?;
+    if let Some(added) = staged.lines().find(|l| !(l.starts_with('M') || l.starts_with('D'))) {
+        return Err(format!("the change set would add a file, which removal never does: {added}"));
+    }
     let mut msg = vec![format!("Remove {} unused item(s) ({})", result.removed.len(), set.name), String::new()];
     msg.extend(result.removed.iter().map(|c| format!("- {} {}", c.kind, c.symbol)));
     if !result.imports_removed.is_empty() {

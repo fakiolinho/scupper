@@ -12,16 +12,17 @@ mod config;
 mod evidence;
 mod fix;
 mod journal;
+mod progress;
 mod remote;
 mod report;
 mod scan;
 mod tiers;
+mod ui;
 
-use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use serde_json::Value;
 
 use crate::candidate::KINDS;
@@ -34,6 +35,12 @@ struct Cli {
     /// Jackline journal (default: ~/.scupper/journal.db; SCUPPER_HOME moves it)
     #[arg(long, global = true)]
     journal: Option<PathBuf>,
+    /// Color and clickable paths: auto (only on a terminal, and not when NO_COLOR is set), always or never
+    #[arg(long, global = true, value_enum, default_value = "auto")]
+    color: ui::ColorChoice,
+    /// Table layout: plain (aligned rows) or boxed (tables with borders)
+    #[arg(long, global = true, value_enum, default_value = "plain")]
+    style: ui::Layout,
     #[command(subcommand)]
     command: Command,
 }
@@ -150,6 +157,19 @@ fn home() -> PathBuf {
         .unwrap_or_else(|| std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".scupper"))
 }
 
+/// The repository to work on: a local path, or the clone of a URL. Returns the directory,
+/// where its paths link to, and how to name it.
+fn open(path: &std::path::Path) -> Result<(PathBuf, ui::Links, String), String> {
+    let given = path.to_string_lossy().to_string();
+    let dir = remote::resolve(path, &home())?;
+    if remote::is_remote(&given) {
+        let links = ui::head(&dir).map(|c| ui::Links::web(&given, &c)).unwrap_or(ui::Links::None);
+        return Ok((dir, links, given));
+    }
+    let root = dir.canonicalize().map_err(|_| format!("not a directory: {}", dir.display()))?;
+    Ok((dir, ui::Links::Local { root }, given))
+}
+
 fn generated() -> String {
     let id = scan::new_run_id("x");
     let p: Vec<&str> = id.split('-').collect();
@@ -166,7 +186,7 @@ fn filtered<'a>(r: &'a ScanResult, show: &Show) -> Vec<&'a candidate::Candidate>
         .collect()
 }
 
-fn emit(r: &ScanResult, show: &Show) {
+fn emit(r: &ScanResult, show: &Show, st: &ui::Style, links: &ui::Links, source: &str) {
     if show.json {
         let mut v = r.to_json();
         let keep: Vec<String> = filtered(r, show).iter().map(|c| c.id()).collect();
@@ -176,70 +196,9 @@ fn emit(r: &ScanResult, show: &Show) {
         println!("{}", serde_json::to_string_pretty(&v).unwrap());
         return;
     }
-    println!("Scanned {}", r.root);
-    println!("  stack: {}", report::stack_line(r));
-    println!("  run:   {}  ({:.1}s; replay with `scupper replay {}`)", r.run_id, r.seconds, r.run_id);
-    for w in &r.warnings {
-        println!("  ⚠ {w}");
-    }
-    for e in &r.errors {
-        println!("  ✖ {e}");
-    }
     let shown = filtered(r, show);
     let narrowed = !show.kind.is_empty() || !show.tier.is_empty();
-    let mut counts: HashMap<(&str, &str), usize> = HashMap::new();
-    for c in &shown {
-        *counts.entry((c.kind.as_str(), r.tier(c))).or_default() += 1;
-    }
-    println!();
-    println!(
-        "{} candidates{}",
-        shown.len(),
-        if narrowed { format!(" (of {})", r.candidates.len()) } else { String::new() }
-    );
-    println!("  {:<15} {}", "", TIERS.iter().map(|t| format!("{t:>5}")).collect::<Vec<_>>().join(" "));
-    for k in KINDS {
-        if TIERS.iter().any(|t| counts.contains_key(&(*k, *t))) {
-            println!(
-                "  {k:<15} {}",
-                TIERS
-                    .iter()
-                    .map(|t| format!("{:>5}", counts.get(&(*k, *t)).unwrap_or(&0)))
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            );
-        }
-    }
-    println!(
-        "  {:<15} {}",
-        "all",
-        TIERS
-            .iter()
-            .map(|t| format!("{:>5}", counts.iter().filter(|((_, tt), _)| tt == t).map(|(_, n)| n).sum::<usize>()))
-            .collect::<Vec<_>>()
-            .join(" ")
-    );
-    println!("  A = no references found, B = one question first, C = keep");
-    if shown.is_empty() || show.limit == 0 {
-        return;
-    }
-    println!();
-    for c in shown.iter().take(show.limit) {
-        println!("  {}  {}  {:<14} {}", r.tier(c), c.id(), c.kind, c.symbol);
-        if c.kind != "file" {
-            let at = c.line.map(|l| format!("{}:{l}", c.file)).unwrap_or_else(|| c.file.clone());
-            println!("     {:12}  {:<14} at {at}", "", "");
-        }
-        if let Some(first) = r.assessments.get(&c.id()).and_then(|a| a.reasons.first()) {
-            println!("     {:12}  {:<14} {first}", "", "");
-        }
-    }
-    if shown.len() > show.limit {
-        println!(
-            "  … {} more (use --limit 0 for counts only, --json or `scupper report` for all)",
-            shown.len() - show.limit
-        );
-    }
+    print!("{}", ui::scan(r, &shown, show.limit, narrowed, st, links, source));
 }
 
 fn render_fix(r: &fix::FixResult) {
@@ -314,23 +273,32 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
     if needs_journal && !journal.is_file() {
         return Err(format!("no journal at {}", journal.display()));
     }
+    let st = ui::Style::detect(cli.color, cli.style);
     match cli.command {
         Command::Scan { path, show } => {
-            let r = scan::scan(&remote::resolve(&path, &home())?, &journal)?;
-            emit(&r, &show);
+            let (dir, links, source) = open(&path)?;
+            let r = scan::scan(&dir, &journal)?;
+            emit(&r, &show, &st, &links, &source);
         }
         Command::Replay { run_id, show } => {
             let r = scan::replay(&journal, &run_id)?;
-            emit(&r, &show);
+            let links = ui::Links::Local { root: PathBuf::from(&r.root) };
+            let source = r.root.clone();
+            emit(&r, &show, &st, &links, &source);
         }
         Command::Report { path, run, format, out } => {
-            let r = match run {
-                Some(id) => scan::replay(&journal, &id)?,
-                None => scan::scan(&remote::resolve(&path, &home())?, &journal)?,
+            let (r, links) = match run {
+                Some(id) => (scan::replay(&journal, &id)?, ui::Links::None),
+                None => {
+                    let (dir, links, _) = open(&path)?;
+                    (scan::scan(&dir, &journal)?, links)
+                }
             };
+            // Markdown links only to the web: a local path means nothing to the report's readers.
+            let md_links = if matches!(links, ui::Links::Web { .. }) { links } else { ui::Links::None };
             let text = match format {
                 Format::Json => serde_json::to_string_pretty(&r.to_json()).unwrap(),
-                Format::Md => report::render(&r, &generated()),
+                Format::Md => report::render(&r, &generated(), &md_links),
             };
             match out {
                 Some(p) => {
@@ -370,7 +338,8 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 fix::fixer::Anthropic::from_env()?;
             }
             let opts = fix::Options { verify: !no_verify, branches, pr, only, max_files, fixer };
-            let r = fix::fix(&remote::resolve(&path, &home())?, &journal, &home(), opts)?;
+            let (dir, _, _) = open(&path)?;
+            let r = fix::fix(&dir, &journal, &home(), opts)?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&r.to_json()).unwrap());
             } else {
@@ -380,7 +349,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         Command::Engine { command } => {
             let v = match command {
                 EngineCommand::Analyse { path } => {
-                    let path = remote::resolve(&path, &home())?;
+                    let (path, _, _) = open(&path)?;
                     let root = path.canonicalize().map_err(|_| format!("not a directory: {}", path.display()))?;
                     scupper_engine::analyse(&root, &["ts", "php", "py"])
                 }
@@ -416,10 +385,29 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
 }
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    // The logo above --help and --version, on a color terminal; piped output stays plain.
+    let st = ui::Style::detect(ui::ColorChoice::Auto, ui::Layout::Plain);
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() == 2 && matches!(args[1].as_str(), "-V" | "--version") {
+        if st.color {
+            print!("{}", st.banner(ui::DOCS));
+        } else {
+            println!("scupper {}", env!("CARGO_PKG_VERSION"));
+        }
+        return ExitCode::SUCCESS;
+    }
+    let mut cmd = Cli::command();
+    if st.color {
+        cmd = cmd.before_help(st.banner(ui::DOCS));
+    }
+    let cli = match Cli::from_arg_matches(&cmd.get_matches()) {
+        Ok(c) => c,
+        Err(e) => e.exit(),
+    };
     match run(cli) {
         Ok(code) => code,
         Err(e) => {
+            progress::clear();
             eprintln!("error: {e}");
             ExitCode::from(2)
         }

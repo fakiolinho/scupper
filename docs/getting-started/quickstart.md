@@ -7,17 +7,30 @@ scupper scan path/to/repo
 scupper scan https://github.com/acme/shop-api   # or a git URL: Scupper clones it under ~/.scupper/remotes
 ```
 
-Scupper analyses the repository, checks the evidence for every candidate and prints counts by kind and tier, then the first 25 candidates, tier A first.
+Scupper analyses the repository, checks the evidence for every candidate, and tells you what to do:
 
 ```text
-310 candidates
-                      A     B     C
-  method              0     2   260
-  property            6     0    29
-  enum_member         0     9     4
-  all                 6    11   293
-  A = no references found, B = one question first, C = keep
+  88 things look unused
+
+    14  safe to remove   nothing refers to them, and they haven't changed in a while
+    43  check first      probably unused, but answer one question each (listed below)
+    31  keep             something still uses them: nothing to do
+
+  Next
+  1. scupper fix .
+     removes the 14 safe item(s) in a private copy, checks the code still builds and
+     passes its tests, and gives you patches to apply. Your repository isn't touched.
+  2. scupper report . --out dead-code.md
+     a report to review the 43 to check: each has its question.
 ```
+
+Then the counts by kind, and the items to act on: **Safe to remove** (with why each is unused) and **Check first** (with its question). Paths are clickable on most terminals; `--style boxed` draws the tables with borders.
+
+What each group means for you:
+
+- **Safe to remove:** run `scupper fix`. It removes them in a private copy and proves the code still works before giving you anything.
+- **Check first:** answer the question for each (for example "changed 10 days ago: it may not be wired up yet"). If it's unused, delete it yourself, or wait until the question no longer applies and scan again; if it's needed, add `@scupper-keep` above it so it's never proposed again.
+- **Keep:** nothing to do. Something still refers to them.
 
 Narrow it down:
 

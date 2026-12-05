@@ -103,7 +103,14 @@ pub fn thousands(n: u64) -> String {
     out
 }
 
-pub fn render(r: &ScanResult, generated: &str) -> String {
+pub fn render(r: &ScanResult, generated: &str, links: &crate::ui::Links) -> String {
+    let where_ = |c: &Candidate| -> String {
+        let at = where_(c);
+        match links.target(&c.file, c.line) {
+            Some(url) => format!("[{at}]({url})"),
+            None => at,
+        }
+    };
     let mut out: Vec<String> = Vec::new();
     let repo = r.root.rsplit('/').next().unwrap_or(&r.root);
     out.push(format!("# Dead code report: {repo}"));

@@ -94,6 +94,7 @@ pub fn new_run_id(prefix: &str) -> String {
 /// The scan's steps, run through `run` (live or replayed).
 fn agent(run: &mut Run, root: &Path) -> Result<Value, String> {
     let root_s = root.to_string_lossy().to_string();
+    crate::progress::start("Reading configuration");
     let config_v = run
         .call("read_config", EffectClass::ReadOnly, json!({ "root": root_s }), || {
             Config::load(root).map(|c| serde_json::to_value(c).unwrap())
@@ -103,6 +104,7 @@ fn agent(run: &mut Run, root: &Path) -> Result<Value, String> {
 
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
+    crate::progress::start("Analysing code");
     let raw = match run.call("scupper_engine", EffectClass::ReadOnly, json!({ "root": root_s }), || {
         Ok(scupper_engine::analyse(root, &["ts", "php", "py"]))
     }) {
@@ -125,6 +127,17 @@ fn agent(run: &mut Run, root: &Path) -> Result<Value, String> {
             .filter_map(Value::as_str)
             .map(|w| format!("engine: {w}")),
     );
+    let files: u64 = raw
+        .pointer("/stats/languages")
+        .and_then(Value::as_object)
+        .map(|l| l.values().filter_map(|v| v["files"].as_u64()).sum())
+        .unwrap_or(0);
+    crate::progress::label(format!(
+        "Analysed {} files: {} candidates",
+        crate::report::thousands(files),
+        candidates.len()
+    ));
+    crate::progress::finish();
     let engine = json!({ "frameworks": raw.get("frameworks"), "languages": raw.pointer("/stats/languages"), "total_ms": raw.pointer("/stats/total_ms") });
 
     let mut evidence = Map::new();
@@ -143,6 +156,7 @@ fn agent(run: &mut Run, root: &Path) -> Result<Value, String> {
             assessments.insert(c.id(), serde_json::to_value(assess(c, &ev, &config)).unwrap());
         }
     }
+    crate::progress::finish();
     candidates.sort_by_key(|c| (c.kind_order(), c.file.clone(), c.line.unwrap_or(0), c.symbol.clone()));
     Ok(json!({
         "config": config,

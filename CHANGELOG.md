@@ -4,6 +4,10 @@ All notable changes to Scupper are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Changed
+
+- **Releases publish to crates.io through trusted publishing**: the release workflow gets a short-lived token from crates.io for each run, so no registry token is stored. `cargo install --locked scupper` is now the documented way to install with cargo.
+
 ## [0.1.0] - 2026-12-06
 
 The first release. Scupper finds dead code in TypeScript/JavaScript (Vue, Svelte, Nuxt, Next), PHP (Laravel) and Python (Django) with its own engine, gives every candidate a confidence tier from the evidence, and removes tier A as small, deletion-only change sets that are re-checked and verified in Docker, optionally opening a pull request for each. One Rust binary; every scan and fix is a journaled, replayable Jackline run.

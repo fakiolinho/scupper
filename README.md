@@ -30,7 +30,7 @@ Download a binary for macOS or Linux from the [latest release](https://github.co
 scupper scan path/to/repo
 ```
 
-Or build it (Rust 1.90+): `cargo install --locked --git https://github.com/fakiolinho/scupper scupper`, or `cargo build --release` in a checkout.
+Or install it with cargo (Rust 1.90+): `cargo install --locked scupper`.
 
 ```text
 Scanned /work/shop-api

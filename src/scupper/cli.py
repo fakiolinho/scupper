@@ -24,12 +24,21 @@ from .candidates import KINDS
 from .config import ConfigError
 from .report import render as render_report
 from .sandbox import docker_available
-from .scan import ScanFailed, ScanResult, replay, scan
+from .scan import DETECTORS, ScanFailed, ScanResult, replay, scan
 from .tiers import TIERS
 from .toolchain import ToolchainError, default_journal
 
+LANG_NAMES = {"ts": "TS/JS", "php": "PHP", "py": "Python"}
 
-def _render(result: ScanResult, limit: int, kinds: set[str] | None, tiers: set[str] | None) -> None:
+
+def _stack_line(result: ScanResult) -> str:
+    if result.engine.get("languages"):
+        frameworks = ", ".join(result.engine.get("frameworks") or []) or "no framework detected"
+        langs = ", ".join(
+            f"{LANG_NAMES.get(k, k)} ({v['files']} files, {v['lines']:,} lines)"
+            for k, v in result.engine["languages"].items()
+        )
+        return f"{langs}; {frameworks}"
     s = result.stack
     langs = []
     if s.ts:
@@ -37,8 +46,13 @@ def _render(result: ScanResult, limit: int, kinds: set[str] | None, tiers: set[s
     if s.php:
         fw = ", ".join(f"{f} {s.php.laravel_major}" if f == "laravel" else f for f in s.php.frameworks)
         langs.append("PHP (" + (fw or "no framework") + ")")
+    return "; ".join(langs) or "nothing to scan"
+
+
+def _render(result: ScanResult, limit: int, kinds: set[str] | None, tiers: set[str] | None) -> None:
     print(f"Scanned {result.root}")
-    print(f"  stack: {'; '.join(langs) or 'nothing to scan'}")
+    print(f"  stack: {_stack_line(result)}")
+    print(f"  found by: {'Scupper engine' if result.detectors == 'engine' else result.detectors}")
     print(f"  run:   {result.run_id}  ({result.seconds:.1f}s; replay with `scupper replay {result.run_id}`)")
     for w in result.warnings:
         print(f"  ⚠ {w}")
@@ -82,7 +96,7 @@ def _render(result: ScanResult, limit: int, kinds: set[str] | None, tiers: set[s
 
 
 def cmd_scan(args: argparse.Namespace) -> int:
-    result = asyncio.run(scan(args.path, args.journal))
+    result = asyncio.run(scan(args.path, args.journal, args.detectors))
     _emit(result, args)
     return 1 if result.errors and not result.candidates else 0
 
@@ -112,7 +126,7 @@ def cmd_report(args: argparse.Namespace) -> int:
     if args.run:
         result = asyncio.run(replay(args.run, args.journal))
     else:
-        result = asyncio.run(scan(args.path, args.journal))
+        result = asyncio.run(scan(args.path, args.journal, args.detectors))
     text = (
         json.dumps(result.to_dict(), indent=2, ensure_ascii=False)
         if args.format == "json"
@@ -158,6 +172,69 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     return 0
 
 
+def _detectors_arg(p: argparse.ArgumentParser) -> None:
+    p.add_argument(
+        "--detectors",
+        choices=DETECTORS,
+        default="engine",
+        help="engine: Scupper's own analysis (default); legacy: knip and PHPStan+shipmonk; both",
+    )
+
+
+def _key(c) -> tuple[str, str]:
+    """Comparable identity across detectors: knip/shipmonk and the engine name things slightly differently."""
+    kind = {
+        "type": "export",
+        "enum_member": "member",
+        "property": "member",
+        "constant": "member",
+        "method": "member",
+    }
+    symbol = c.symbol.replace("::$", "::")
+    return (kind.get(c.kind, c.kind), symbol)
+
+
+def cmd_compare(args: argparse.Namespace) -> int:
+    result = asyncio.run(scan(args.path, args.journal, "both"))
+    langs = {c.language for c in result.candidates if c.detector != "scupper"}
+    engine = {_key(c): c for c in result.candidates if c.detector == "scupper" and c.language in langs}
+    legacy = {_key(c): c for c in result.candidates if c.detector != "scupper"}
+    only_engine = sorted(set(engine) - set(legacy))
+    only_legacy = sorted(set(legacy) - set(engine))
+    both = set(engine) & set(legacy)
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "run_id": result.run_id,
+                    "both": len(both),
+                    "only_engine": [engine[k].to_dict() for k in only_engine],
+                    "only_legacy": [legacy[k].to_dict() for k in only_legacy],
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+        return 0
+    print(
+        f"Compared on {result.root} (scan {result.run_id}), languages: {', '.join(sorted(langs)) or 'none'}"
+    )
+    print(f"  both report:        {len(both)}")
+    print(f"  only the engine:    {len(only_engine)}")
+    print(f"  only knip/shipmonk: {len(only_legacy)}")
+    for title, keys, table in (
+        ("Only the engine", only_engine, engine),
+        ("Only knip/shipmonk", only_legacy, legacy),
+    ):
+        if keys:
+            print(f"\n{title}:")
+            for k in keys:
+                c = table[k]
+                tier = result.tier(c)
+                print(f"  {tier}  {c.kind:<12} {c.symbol}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="scupper", description="Find dead code, and remove it with proof.")
     parser.add_argument("--version", action="version", version=f"scupper {__version__}")
@@ -171,6 +248,7 @@ def main(argv: list[str] | None = None) -> int:
         p = sub.add_parser(name, help=helptext)
         if name == "scan":
             p.add_argument("path", nargs="?", default=".")
+            _detectors_arg(p)
         else:
             p.add_argument("run_id")
         p.add_argument("--json", action="store_true", help="machine-readable output")
@@ -185,7 +263,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--run", help="report on a recorded scan instead of scanning again")
     p.add_argument("--format", choices=("md", "json"), default="md")
     p.add_argument("--out", help="write to this file instead of stdout")
+    _detectors_arg(p)
     p.set_defaults(fn=cmd_report)
+    p = sub.add_parser("compare", help="engine vs. knip/shipmonk on one repository (for engine development)")
+    p.add_argument("path", nargs="?", default=".")
+    p.add_argument("--json", action="store_true", help="machine-readable output")
+    p.set_defaults(fn=cmd_compare)
     sub.add_parser("doctor", help="check runtimes and tools").set_defaults(fn=cmd_doctor)
 
     args = parser.parse_args(argv)

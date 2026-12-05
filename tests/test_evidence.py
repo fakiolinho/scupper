@@ -358,3 +358,63 @@ def test_report_has_a_summary_and_one_section_per_tier():
     assert "## Tier A" in md and "`A::x`" in md and "1.1 y" in md
     assert "enum values can be stored" in md
     assert "1 × named in other files (text reference)" in md
+
+
+def test_engine_rules_overrides_and_parse_errors():
+    implementer = cand(details={"overrides": ["App\\Contracts\\Pay::refund"]})
+    a = assess(implementer, OLD, config_mod.Config())
+    assert a.tier == "B" and "remove them together" in a.reasons[0]
+    broken = cand(details={"parse_errors": True})
+    assert assess(broken, OLD, config_mod.Config()).tier == "B"
+
+
+def test_php_class_files_are_searched_by_fqn_and_code_position(tmp_path):
+    write(
+        tmp_path,
+        {
+            "app/Http/Requests/Questions/Update.php": "<?php namespace App\\Http\\Requests\\Questions; class Update {}",
+            "app/Console/Sync.php": "<?php // Update the purchases in bulk\n",
+            "app/Http/Controllers/Q.php": "<?php use App\\Http\\Requests\\Questions\\Update as UpdateRequest;",
+        },
+    )
+    pattern, pre = patterns_for(
+        "file",
+        "php",
+        "app/Http/Requests/Questions/Update.php",
+        "app/Http/Requests/Questions/Update.php",
+        {"declares": ["App\\Http\\Requests\\Questions\\Update"]},
+    )
+    hits, n = TextIndex(tmp_path).search(
+        re.compile(pattern), pre, exclude={"app/Http/Requests/Questions/Update.php"}
+    )
+    assert n == 1 and hits[0].file == "app/Http/Controllers/Q.php"  # the comment "Update the ..." isn't a hit
+
+
+def test_references_from_dead_files_dont_count(tmp_path):
+    write(
+        tmp_path,
+        {
+            "app/A/LoginController.php": "<?php namespace App\\A; class LoginController extends Controller {}",
+            "app/B/LoginController.php": "<?php namespace App\\B; class LoginController extends Controller {}",
+        },
+    )
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-qm", "init", date="2024-01-01T00:00:00")
+    files = [
+        cand(kind="file", symbol=f, file=f, line=None, details={"declares": [f"App\\{x}\\LoginController"]})
+        for x, f in (("A", "app/A/LoginController.php"), ("B", "app/B/LoginController.php"))
+    ]
+    ev = gather(str(tmp_path), files, config_mod.Config(), laravel_app=True)
+    assert all(ev[c.id]["text_ref_count"] == 0 for c in files)
+    assert all(assess(c, ev[c.id], config_mod.Config()).tier == "A" for c in files)
+
+
+def test_python_patterns():
+    pattern, _ = patterns_for("method", "py", "src/shop/pricing.py#Cart.unused", "src/shop/pricing.py")
+    rx = re.compile(pattern)
+    assert (
+        rx.search("cart.unused()") and rx.search('getattr(cart, "unused")') and not rx.search("unused_total")
+    )
+    pattern, _ = patterns_for("file", "py", "src/shop/tasks.py", "src/shop/tasks.py")
+    assert re.search(pattern, 'CELERY = ["shop.tasks"]') and not re.search(pattern, "subtasks = 1")

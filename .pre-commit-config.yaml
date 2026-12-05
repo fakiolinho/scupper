@@ -13,3 +13,18 @@ repos:
       - id: check-yaml
       - id: check-toml
       - id: check-json
+        exclude: tsconfig\.json$  # tsconfig allows comments and trailing commas
+  - repo: local
+    hooks:
+      - id: cargo-fmt
+        name: cargo fmt
+        entry: cargo fmt --manifest-path engine/Cargo.toml --
+        language: system
+        types: [rust]
+        pass_filenames: false
+      - id: cargo-clippy
+        name: cargo clippy
+        entry: cargo clippy --manifest-path engine/Cargo.toml --all-targets -- -D warnings
+        language: system
+        types: [rust]
+        pass_filenames: false

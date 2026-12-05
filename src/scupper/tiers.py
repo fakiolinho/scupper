@@ -105,6 +105,10 @@ def assess(c: Candidate, ev: dict[str, Any], config: Config) -> Assessment:
         ask.append(f"the detector hit an error, so it may have missed entry points: {err}")
     if c.kind in ("dependency", "dev_dependency"):
         ask.append("tools can load packages by name; check the build and CI scripts before removing it")
+    if overrides := c.details.get("overrides"):
+        ask.append(f"it implements or overrides `{overrides[0]}`: remove them together, or neither")
+    if c.details.get("parse_errors"):
+        ask.append("the file has syntax the parser couldn't read, so the analysis may be incomplete")
     if c.kind == "file" and _TEST_HELPER.search(c.file):
         ask.append("looks like a test helper: tests may load it by path or through mocking")
     if c.kind == "file" and c.file.endswith(NON_CODE_SUFFIXES):

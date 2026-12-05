@@ -24,6 +24,7 @@ packages = ["src/scupper"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+norecursedirs = ["fixtures", ".*", "node_modules"]
 addopts = "-m 'not integration and not docker'"
 markers = [
   "integration: runs real detectors (needs node, php and composer)",

@@ -10,12 +10,14 @@ import hashlib
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
-Language = Literal["ts", "php"]
+Language = Literal["ts", "php", "py"]
 
 #: What kind of code a candidate is. Order is the display order.
 KINDS = (
     "file",
     "class",
+    "function",
+    "variable",
     "export",
     "type",
     "method",

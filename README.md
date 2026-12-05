@@ -2,7 +2,9 @@
 
 Scupper finds dead code and removes it with proof. It opens small, verified pull requests that a reviewer can approve in under two minutes.
 
-Scupper is free and open source. Today it finds candidates with [knip](https://knip.dev) (TypeScript/JavaScript) and [PHPStan](https://phpstan.org) with [shipmonk's dead-code-detector](https://github.com/shipmonk-rnd/dead-code-detector) (PHP). Its own analysis engine will replace them, so Scupper won't depend on other tools' analysis: see [docs/ENGINE.md](docs/ENGINE.md). On top of finding dead code, it does what detectors don't:
+Scupper is free and open source. It finds dead code in **TypeScript/JavaScript (Vue, Svelte), PHP (Laravel) and Python** with its own analysis engine, written in Rust: tree-sitter for parsing, then Scupper's own indexing, module resolution, framework entry points and whole-graph reachability. See [docs/ENGINE.md](docs/ENGINE.md). It doesn't need your project installed (no `node_modules`, `vendor/` or virtualenv), and it analyses a typical app in under a second.
+
+On top of finding dead code, it does what detectors don't:
 
 - complete removal, including code that only the dead code used;
 - build and test verification in a sandbox;
@@ -12,15 +14,18 @@ Scupper is free and open source. Today it finds candidates with [knip](https://k
 
 Every step runs inside [Jackline](https://github.com/fakiolinho/jackline), which enforces three things: model spend per PR is capped, the agent can only delete code, and every PR links a replayable record of how it was made.
 
-> **Status: M1 (scan and report).** Scupper finds candidates, checks the evidence and gives each one a confidence tier. Nothing is removed yet. See [docs/PLAN.md](docs/PLAN.md) for the roadmap and [docs/M1-findings.md](docs/M1-findings.md) for results on real repositories.
+> **Status: E1 (own engine, scan and report).** Scupper finds candidates with its own engine, checks the evidence and gives each one a confidence tier. Nothing is removed yet. See [docs/PLAN.md](docs/PLAN.md) for the roadmap, and [docs/E1-findings.md](docs/E1-findings.md) for results on real repositories.
 
 ## Quick start
 
 ```bash
-uv tool install git+https://github.com/fakiolinho/scupper   # or: uv sync && .venv/bin/scupper
-scupper doctor
-scupper scan path/to/repo
+git clone https://github.com/fakiolinho/scupper && cd scupper
+cargo build --release --manifest-path engine/Cargo.toml   # the engine (Rust 1.85+)
+uv sync
+.venv/bin/scupper scan path/to/repo
 ```
+
+The engine also runs on its own and prints JSON: `engine/target/release/scupper-engine analyse path/to/repo`.
 
 ```text
 Scanned /work/shop-api
@@ -52,23 +57,21 @@ Useful options:
 
 ## What it needs
 
-- **For TypeScript/JavaScript:** Node, using the version in the repo's `.nvmrc` or `engines`. Scupper picks it from nvm if your PATH has a different one. The project's `node_modules` must be installed.
-- **For PHP:** `php` and `composer`. The project's `vendor/` must be installed.
-
-Scupper installs its own pinned PHPStan and shipmonk into `~/.scupper/cache`, never into your project.
+- **To build:** Rust, for the engine; Python 3.12 and uv, for the CLI.
+- **Your project doesn't need anything installed.** Two exceptions: with `vendor/` present, PHP members that installed packages call by name (framework hooks, package options) are recognised; and git history makes tier A possible.
+- **`--detectors legacy` or `both`** runs the third-party detectors the engine replaces: knip, and PHPStan with shipmonk. They need Node and the project's `node_modules`, or PHP, Composer and `vendor/`. `scupper compare` shows where the engine and they differ. Both exist for engine development.
 
 Scupper never writes to the repository it scans. Its journal and cache live in `~/.scupper` (set `SCUPPER_HOME` to move them).
 
 ## Candidate kinds
 
-| Kind | TS/JS (knip) | PHP (shipmonk) |
-|---|---|---|
-| `file` | unused files | — |
-| `export`, `type` | unused exports and types | — |
-| `method`, `property`, `constant` | — | unused class members |
-| `enum_member` | unused enum members | unused enum cases |
-| `class_member` | unused class members | other dead members |
-| `dependency`, `dev_dependency` | unused packages | — |
+| Kind | TS/JS | PHP | Python |
+|---|---|---|---|
+| `file` | unreachable files | unreachable files (unused classes) | unreachable modules |
+| `export`, `type` | unused exports and types, and exports only used in their own file | — | — |
+| `function`, `class`, `variable` | unused non-exported declarations | unused functions and classes in a used file | unused functions and classes |
+| `method`, `property`, `constant`, `enum_member` | unused class members | unused members and enum cases | unused methods |
+| `dependency`, `dev_dependency` | legacy detectors only (engine: E4) | — | — |
 
 A candidate is what a detector reports, **not** proof that the code is safe to delete.
 

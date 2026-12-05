@@ -29,7 +29,7 @@ async def test_knip_finds_the_planted_dead_code(tmp_path, monkeypatch):
     monkeypatch.setenv("SCUPPER_HOME", str(tmp_path / "home"))
     repo = _copy("ts-app", tmp_path)
     (repo / "node_modules").mkdir()
-    result = await scan(repo, tmp_path / "journal.db")
+    result = await scan(repo, tmp_path / "journal.db", "legacy")
     assert result.errors == [], result.errors
     found = {(c.kind, c.symbol) for c in result.candidates}
     assert ("file", "src/orphan.ts") in found
@@ -44,7 +44,7 @@ async def test_shipmonk_finds_the_planted_dead_code(tmp_path, monkeypatch):
     monkeypatch.setenv("SCUPPER_HOME", str(tmp_path / "home"))
     repo = _copy("php-app", tmp_path)
     subprocess.run(["composer", "dump-autoload", "--quiet"], cwd=repo, check=True)
-    result = await scan(repo, tmp_path / "journal.db")
+    result = await scan(repo, tmp_path / "journal.db", "legacy")
     assert result.errors == [], result.errors
     found = {(c.kind, c.symbol) for c in result.candidates}
     assert ("method", "App\\Greeter::farewell") in found
@@ -74,3 +74,32 @@ def test_the_sandbox_has_no_network_by_default(tmp_path):
     repo = _copy("ts-app", tmp_path)
     result = DockerSandbox(repo, "alpine:3.20").run("wget -q -T 5 -O- http://example.com", timeout=60)
     assert not result.ok
+
+
+def _engine_built() -> bool:
+    from scupper.adapters import engine
+
+    try:
+        engine.binary()
+        return True
+    except Exception:
+        return False
+
+
+@pytest.mark.skipif(not _engine_built(), reason="scupper-engine isn't built")
+async def test_the_engine_on_the_python_fixture(tmp_path, monkeypatch):
+    monkeypatch.setenv("SCUPPER_HOME", str(tmp_path / "home"))
+    repo = tmp_path / "py"
+    shutil.copytree(FIXTURES / "engine" / "py", repo)
+    result = await scan(repo, tmp_path / "journal.db")
+    assert result.errors == [], result.errors
+    found = sorted((c.kind, c.symbol) for c in result.candidates)
+    assert found == [
+        ("file", "src/shop/orphan.py"),
+        ("function", "src/shop/pricing.py#discount"),
+        ("function", "src/shop/tasks.py#never_sent"),
+        ("function", "src/shop/web.py#helper_unused"),
+        ("method", "src/shop/pricing.py#Cart.unused"),
+    ]
+    # No git in the copy: nothing is tier A, but every candidate is assessed.
+    assert {result.tier(c) for c in result.candidates} == {"B"}

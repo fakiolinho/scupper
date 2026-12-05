@@ -347,10 +347,10 @@ fn npm(root: &Path, idx: &Index, reach: &Reach, files: &Files, out: &mut Vec<Val
                 }
             }
         }
-        if short == "eslint-plugin" || short == "eslint-config" {
-            if let Some((scope, _)) = d.split_once('/') {
-                names.push(scope.to_string());
-            }
+        if (short == "eslint-plugin" || short == "eslint-config")
+            && let Some((scope, _)) = d.split_once('/')
+        {
+            names.push(scope.to_string());
         }
         for n in names {
             if config.names(&n) || pkg_rest.contains(&format!("\"{n}")) {

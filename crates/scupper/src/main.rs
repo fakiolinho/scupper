@@ -100,6 +100,19 @@ enum Command {
         /// Open a pull request for each verified change set (pushes `scupper/<set>` to the `origin` remote; needs `gh`)
         #[arg(long, conflicts_with = "no_verify")]
         pr: bool,
+        /// Let the CI fixer (Claude) try to repair change sets that fail verification, by restoring
+        /// removed items or deleting lines that use removed code; it can't add code. Needs ANTHROPIC_API_KEY.
+        #[arg(long, conflicts_with = "no_verify")]
+        fixer: bool,
+        /// The fixer's model
+        #[arg(long, default_value = fix::fixer::DEFAULT_MODEL)]
+        fixer_model: String,
+        /// Most the fixer may spend on one change set, in USD
+        #[arg(long, default_value_t = 0.5)]
+        fixer_budget: f64,
+        /// Most the fixer may spend in the whole run, in USD
+        #[arg(long, default_value_t = 5.0)]
+        fixer_max: f64,
         /// Only these change sets (repeatable; names from a previous run)
         #[arg(long)]
         only: Vec<String>,
@@ -258,6 +271,14 @@ fn render_fix(r: &fix::FixResult) {
         if let Some(b) = s.pointer("/branch/branch").and_then(Value::as_str) {
             println!("      branch: {b}");
         }
+        if let Some(f) = s.get("fixer") {
+            println!(
+                "      fixer: {} (${:.2}{})",
+                f["summary"].as_str().unwrap_or(""),
+                f["usd"].as_f64().unwrap_or(0.0),
+                if f.get("rejected").is_some() { "; its result was rejected" } else { "" }
+            );
+        }
         if let Some(u) = s.pointer("/pull_request/url").and_then(Value::as_str) {
             println!("      pull request: {u}");
         } else if let Some(b) = s.get("pr_body").and_then(Value::as_str) {
@@ -323,8 +344,28 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 None => println!("{text}"),
             }
         }
-        Command::Fix { path, no_verify, branches, pr, only, max_files, json } => {
-            let opts = fix::Options { verify: !no_verify, branches, pr, only, max_files };
+        Command::Fix {
+            path,
+            no_verify,
+            branches,
+            pr,
+            fixer,
+            fixer_model,
+            fixer_budget,
+            fixer_max,
+            only,
+            max_files,
+            json,
+        } => {
+            let fixer = fixer.then_some(fix::FixerOptions {
+                model: fixer_model,
+                max_usd_set: fixer_budget,
+                max_usd_run: fixer_max,
+            });
+            if fixer.is_some() {
+                fix::fixer::Anthropic::from_env()?;
+            }
+            let opts = fix::Options { verify: !no_verify, branches, pr, only, max_files, fixer };
             let r = fix::fix(&path, &journal, &home(), opts)?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&r.to_json()).unwrap());

@@ -6,6 +6,8 @@ All notable changes to Scupper are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- **CI fixer (M3, first agent).** `scupper fix --fixer` lets Claude repair a change set that fails verification. It can read and search the clone, restore a removed item, or delete whole lines that mention removed code; it can't write text. The result is proved deletion-only, re-checked by the engine and verified again, or discarded. Spend is capped per set (`--fixer-budget`) and per run (`--fixer-max`), priced from the API's usage, and each fixer run is journaled. Model: Claude Opus 5.5 by default (`--fixer-model`).
+
 - **Pull requests (M4, first part).** `scupper fix --pr` pushes each verified change set to `scupper/<set>` on `origin` and opens a pull request with the GitHub CLI. Every verified set also gets its description in `prs/<set>.md`: what's removed and why each item is dead, the checks before and after, replay and undo. Opening a pull request is journaled as an irreversible step and never overwrites an existing branch.
 - **Typed PHP member accesses (E5).** When a receiver's class is certain (`$this`, `self::`, `Foo::`, typed parameters and properties, `new Foo`), a member access reaches only that class's hierarchy, not every member of the same name. Text matches at those call sites no longer count as references to other classes' members. Closures, traits, reassigned variables and names `__call` may forward stay name-based.
 

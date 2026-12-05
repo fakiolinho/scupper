@@ -4,6 +4,10 @@ All notable changes to Scupper are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- **Repositories by URL.** `scan`, `report`, `fix` and `engine analyse` take a git URL as well as a path. Scupper clones it under `~/.scupper/remotes/`, follows the remote's default branch on every run, uses your git credentials without prompting, and installs Composer packages (in Docker) for PHP projects so they count as evidence.
+
 ### Changed
 
 - **Releases publish to crates.io through trusted publishing**: the release workflow gets a short-lived token from crates.io for each run, so no registry token is stored. `cargo install --locked scupper` is now the documented way to install with cargo.

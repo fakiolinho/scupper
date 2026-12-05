@@ -4,6 +4,7 @@
 
 ```bash
 scupper scan path/to/repo
+scupper scan https://github.com/acme/shop-api   # or a git URL: Scupper clones it under ~/.scupper/remotes
 ```
 
 Scupper analyses the repository, checks the evidence for every candidate and prints counts by kind and tier, then the first 25 candidates, tier A first.

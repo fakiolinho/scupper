@@ -51,6 +51,7 @@ scupper report path/to/repo --out dead-code.md     # Markdown report for review
 scupper report --run scan-20261205-172045-fb9015   # report on a recorded scan, without rescanning
 scupper replay scan-20261205-172045-fb9015         # show a recorded scan again; nothing runs
 scupper fix path/to/repo                           # remove tier A, verified, in private clones
+scupper scan https://github.com/acme/shop-api      # any command also takes a git URL
 scupper engine analyse path/to/repo                # the engine on its own, as JSON
 scupper doctor                                     # check git and Docker
 ```

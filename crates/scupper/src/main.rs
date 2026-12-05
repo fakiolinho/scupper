@@ -12,6 +12,7 @@ mod config;
 mod evidence;
 mod fix;
 mod journal;
+mod remote;
 mod report;
 mod scan;
 mod tiers;
@@ -63,6 +64,7 @@ enum Format {
 enum Command {
     /// Find dead-code candidates in a repository
     Scan {
+        /// A local repository, or a git URL (https://, git@..., ssh://), cloned under ~/.scupper/remotes
         #[arg(default_value = ".")]
         path: PathBuf,
         #[command(flatten)]
@@ -70,6 +72,7 @@ enum Command {
     },
     /// A Markdown or JSON report of a scan
     Report {
+        /// A local repository, or a git URL (https://, git@..., ssh://), cloned under ~/.scupper/remotes
         #[arg(default_value = ".")]
         path: PathBuf,
         /// Report on a recorded scan instead of scanning again
@@ -89,6 +92,7 @@ enum Command {
     },
     /// Remove tier A dead code: one deletion-only, verified change set at a time (in private clones)
     Fix {
+        /// A local repository, or a git URL (https://, git@..., ssh://), cloned under ~/.scupper/remotes
         #[arg(default_value = ".")]
         path: PathBuf,
         /// Skip the Docker verification (edits are still deletion-only and re-checked by the engine)
@@ -312,7 +316,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
     }
     match cli.command {
         Command::Scan { path, show } => {
-            let r = scan::scan(&path, &journal)?;
+            let r = scan::scan(&remote::resolve(&path, &home())?, &journal)?;
             emit(&r, &show);
         }
         Command::Replay { run_id, show } => {
@@ -322,7 +326,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         Command::Report { path, run, format, out } => {
             let r = match run {
                 Some(id) => scan::replay(&journal, &id)?,
-                None => scan::scan(&path, &journal)?,
+                None => scan::scan(&remote::resolve(&path, &home())?, &journal)?,
             };
             let text = match format {
                 Format::Json => serde_json::to_string_pretty(&r.to_json()).unwrap(),
@@ -366,7 +370,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
                 fix::fixer::Anthropic::from_env()?;
             }
             let opts = fix::Options { verify: !no_verify, branches, pr, only, max_files, fixer };
-            let r = fix::fix(&path, &journal, &home(), opts)?;
+            let r = fix::fix(&remote::resolve(&path, &home())?, &journal, &home(), opts)?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&r.to_json()).unwrap());
             } else {
@@ -376,6 +380,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         Command::Engine { command } => {
             let v = match command {
                 EngineCommand::Analyse { path } => {
+                    let path = remote::resolve(&path, &home())?;
                     let root = path.canonicalize().map_err(|_| format!("not a directory: {}", path.display()))?;
                     scupper_engine::analyse(&root, &["ts", "php", "py"])
                 }

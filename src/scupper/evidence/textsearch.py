@@ -28,6 +28,10 @@ SKIP_NAMES = {
     "bun.lockb",
     "bun.lock",
     "composer.lock",
+    "poetry.lock",
+    "uv.lock",
+    "Pipfile.lock",
+    "pdm.lock",
 }
 SKIP_DIRS = {
     ".git",

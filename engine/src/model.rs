@@ -107,6 +107,8 @@ pub enum UseKind {
     File(usize),
     /// A Python dotted path in a string: `"app.tasks.send_mail"`.
     Dotted(String),
+    /// An installed package, by import name: `lodash`, `@vue/shared`, `requests`, `rest_framework`.
+    Package(String),
 }
 
 #[derive(Clone, Debug)]

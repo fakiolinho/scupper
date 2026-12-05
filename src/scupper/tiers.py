@@ -104,6 +104,8 @@ def assess(c: Candidate, ev: dict[str, Any], config: Config) -> Assessment:
     if err := c.details.get("detector_error"):
         ask.append(f"the detector hit an error, so it may have missed entry points: {err}")
     if c.kind in ("dependency", "dev_dependency"):
+        if c.details.get("only_dead_code"):
+            ask.append("only dead code uses it: remove it together with that code")
         ask.append("tools can load packages by name; check the build and CI scripts before removing it")
     if overrides := c.details.get("overrides"):
         ask.append(f"it implements or overrides `{overrides[0]}`: remove them together, or neither")

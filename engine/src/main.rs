@@ -5,6 +5,7 @@
 //! Prints JSON: the candidates (what's unreachable from every entry point),
 //! statistics and warnings. Never writes anything.
 
+mod deps;
 mod lang;
 mod model;
 mod reach;
@@ -93,7 +94,10 @@ pub fn analyse(root: &std::path::Path, langs: &[&str]) -> Value {
 
     let mut reach = Reach::new(&idx);
     reach.run();
-    let candidates = candidates(&idx, &mut reach);
+    let mut candidates = candidates(&idx, &mut reach);
+    let (dep_candidates, dep_warnings) = deps::analyse(root, &idx, &reach, &files);
+    candidates.extend(dep_candidates);
+    idx.warnings.extend(dep_warnings);
 
     let mut per_lang = serde_json::Map::new();
     for l in [Lang::Ts, Lang::Php, Lang::Py] {
@@ -298,8 +302,16 @@ mod tests {
                 ("type", "src/lib/types.ts#Unused"),
                 // used, but only inside its own file: the `export` is dead
                 ("export", "src/lib/format.ts#SEPARATOR"),
+                // packages: never imported, or only by dead code (dayjs, from the dead cycle)
+                ("dependency", "dayjs"),
+                ("dependency", "lodash"),
+                ("dev_dependency", "left-pad"),
             ],
         );
+        // Used without an import: typescript and sass (the project has .ts and .scss), eslint and
+        // jest (scripts), eslint-plugin-vue ("plugin:vue/..."), jest-environment-jsdom ("jsdom"),
+        // bootstrap (a stylesheet @use), prettier-plugin-* (autoloaded) and prettier (its host).
+        // @types/* go with what they type, so they're never reported alone.
         // Alive: template components and calls, `@/` paths, `export *` and `export {x as y} from`,
         // import.meta.glob, test-only imports, `import type`, the vite config's default export.
     }
@@ -314,8 +326,11 @@ mod tests {
                 ("method", "App\\Services\\Billing::refund"),
                 ("method", "App\\Services\\Billing::unusedPrivate"),
                 ("method", "App\\Support\\Presenter::other"),
+                ("dependency", "acme/unused-lib"),
             ],
         );
+        // Used: guzzle (a class), acme/discovered (Laravel auto-discovery), the S3 flysystem adapter
+        // (the `s3` driver in config/), phpunit (phpunit.xml). php and ext-* aren't packages.
         // Alive: 'UserController@index' routes, every method of framework-rooted classes,
         // middleware `handle`, trait methods of a model, `self::RATE`, classes used from Blade.
         // Commented-out references don't count.
@@ -331,11 +346,27 @@ mod tests {
                 ("method", "src/shop/pricing.py#Cart.unused"),
                 ("function", "src/shop/tasks.py#never_sent"),
                 ("function", "src/shop/web.py#helper_unused"),
+                ("dependency", "requests"),
+                ("dependency", "pyyaml"),
+                ("dev_dependency", "black"),
             ],
         );
+        // Used: fastapi and django (imports), pytest (tests and [tool.pytest]), pytest-cov (a plugin),
+        // ruff ([tool.ruff]). pyyaml is imported only by the dead orphan module.
         // Alive: pyproject scripts, `from pkg import submodule`, dotted-path strings,
         // decorator-registered routes, dunder methods, properties read as attributes,
         // methods of classes with an external base, test-only callers.
+    }
+
+    #[test]
+    fn packages_only_dead_code_uses_are_flagged() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/engine");
+        for (fixture, package) in [("ts", "dayjs"), ("py", "pyyaml")] {
+            let out = super::analyse(&root.join(fixture).canonicalize().unwrap(), &["ts", "php", "py"]);
+            let c = out["candidates"].as_array().unwrap().iter().find(|c| c["symbol"] == package).unwrap().clone();
+            assert_eq!(c["details"]["only_dead_code"], true, "{package}");
+            assert!(c["line"].as_u64().is_some(), "{package} has a manifest line");
+        }
     }
 
     #[test]

@@ -1,0 +1,10 @@
+{
+  "packages": [
+    { "name": "laravel/framework", "autoload": { "psr-4": { "Illuminate\\": "src/Illuminate/" } } },
+    { "name": "guzzlehttp/guzzle", "autoload": { "psr-4": { "GuzzleHttp\\": "src/" } } },
+    { "name": "acme/discovered", "autoload": { "psr-4": { "Acme\\Discovered\\": "src/" } }, "extra": { "laravel": { "providers": ["Acme\\Discovered\\ServiceProvider"] } } },
+    { "name": "acme/unused-lib", "autoload": { "psr-4": { "Acme\\Unused\\": "src/" } } },
+    { "name": "league/flysystem-aws-s3-v3", "autoload": { "psr-4": { "League\\Flysystem\\AwsS3V3\\": "" } } },
+    { "name": "phpunit/phpunit", "autoload": { "classmap": ["src/"] }, "bin": ["phpunit"] }
+  ]
+}

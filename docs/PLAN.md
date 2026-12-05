@@ -2,7 +2,7 @@
 
 > Working name. A scupper is the opening in a ship's side that drains water off the deck; it fits next to Jackline. Alternatives if the name is taken: Bilge, Deadwood, Prune.
 >
-> Status: M0, M1 and E1 done (5 December 2026). Scupper has scan, evidence, tiers and a report, and its own Rust engine for TS/JS, PHP and Python is the default detector. Results: [M0-findings.md](M0-findings.md), [M1-findings.md](M1-findings.md), [E1-findings.md](E1-findings.md).
+> Status: M0, M1, E1 and E4 done (5 December 2026). Scupper has scan, evidence, tiers and a report, and its own Rust engine for TS/JS, PHP and Python is the default detector. Results: [M0-findings.md](M0-findings.md), [M1-findings.md](M1-findings.md), [E1-findings.md](E1-findings.md), [E4-findings.md](E4-findings.md).
 >
 > **Direction, decided 5 December 2026:**
 > - Scupper is a **free, open-source tool**, not a business. There is no pricing, no paid tier and no sales.

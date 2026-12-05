@@ -18,6 +18,10 @@ pub struct Reach<'a> {
     pub public_file: Vec<bool>,
     /// Why each entry file is alive.
     pub entry_reason: HashMap<usize, String>,
+    /// Packages imported by live code, per language (by import name).
+    pub packages: HashSet<(Lang, String)>,
+    /// PHP classes named by live code (lowercase FQNs, resolved or not).
+    pub php_classes: HashSet<String>,
     member_pool: HashSet<String>,
     module_files: HashSet<usize>,
     queue: VecDeque<Work>,
@@ -74,6 +78,8 @@ impl<'a> Reach<'a> {
             ext_used: vec![false; idx.decls.len()],
             public_file: vec![false; idx.files.len()],
             entry_reason: HashMap::new(),
+            packages: HashSet::new(),
+            php_classes: HashSet::new(),
             member_pool: HashSet::new(),
             module_files: HashSet::new(),
             queue: VecDeque::new(),
@@ -212,8 +218,12 @@ impl<'a> Reach<'a> {
                 }
             }
             UseKind::Member(n) => self.member(&n),
+            UseKind::Package(p) => {
+                self.packages.insert((self.idx.files[f].lang, p));
+            }
             UseKind::Class(q) => {
                 let q = q.trim_start_matches('\\').to_lowercase();
+                self.php_classes.insert(q.clone());
                 for d in self.fqn.get(&q).cloned().unwrap_or_default() {
                     self.decl(d, true);
                 }
@@ -224,7 +234,12 @@ impl<'a> Reach<'a> {
                 }
             }
             UseKind::File(t) => self.file(t),
-            UseKind::Dotted(path) => self.dotted(&path),
+            UseKind::Dotted(path) => {
+                if let Some(first) = path.split('.').next() {
+                    self.packages.insert((Lang::Py, first.to_string()));
+                }
+                self.dotted(&path)
+            }
         }
     }
 

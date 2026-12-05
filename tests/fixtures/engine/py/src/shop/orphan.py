@@ -1,2 +1,5 @@
+import yaml
+
+
 def lonely():
-    return "nobody imports this module"
+    return yaml.safe_dump({"nobody": "imports this module"})

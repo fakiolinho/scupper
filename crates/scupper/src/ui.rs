@@ -209,6 +209,8 @@ pub struct Cell {
     right: bool,
     /// Cut from the left when too long (paths: keep the file name).
     keep_end: bool,
+    /// Wrap onto more lines when too long, instead of cutting (sentences).
+    wrap: bool,
 }
 
 impl Cell {
@@ -230,6 +232,29 @@ impl Cell {
     pub fn keep_end(mut self) -> Cell {
         self.keep_end = true;
         self
+    }
+    pub fn wrap(mut self) -> Cell {
+        self.wrap = true;
+        self
+    }
+    /// The cell's lines at `width`: wrapped at spaces when it wraps, one line otherwise.
+    fn lines(&self, width: usize) -> Vec<Cell> {
+        if !self.wrap || self.text.chars().count() <= width {
+            return vec![self.clone()];
+        }
+        let mut lines: Vec<String> = Vec::new();
+        let mut cur = String::new();
+        for word in self.text.split(' ') {
+            let next = if cur.is_empty() { word.to_string() } else { format!("{cur} {word}") };
+            if next.chars().count() > width && !cur.is_empty() {
+                lines.push(std::mem::take(&mut cur));
+                cur = word.to_string();
+            } else {
+                cur = next;
+            }
+        }
+        lines.push(cur);
+        lines.into_iter().map(|l| Cell { text: l, wrap: false, ..self.clone() }).collect()
     }
     fn render(&self, st: &Style, width: usize) -> String {
         let mut text = self.text.clone();
@@ -265,15 +290,43 @@ pub fn table(st: &Style, header: &[Cell], rows: &[Vec<Cell>], indent: usize) -> 
         .collect();
     let boxed = st.layout == Layout::Boxed;
     let overhead = indent + if boxed { 3 * n + 1 } else { 2 * (n - 1) };
-    while widths.iter().sum::<usize>() + overhead > st.width {
-        let (i, w) = widths.iter().enumerate().max_by_key(|(_, w)| **w).map(|(i, w)| (i, *w)).unwrap();
-        if w <= 8 {
-            break;
+    // Columns of sentences wrap, so they share the room: the others are capped at about
+    // 30% of the width each, a wrapping column takes what's left (up to what it needs), and
+    // any room left over goes back to the capped columns.
+    let wraps: Vec<bool> = (0..n).map(|i| rows.iter().any(|r| r.get(i).is_some_and(|c| c.wrap))).collect();
+    let avail = st.width.saturating_sub(overhead);
+    if widths.iter().sum::<usize>() > avail {
+        let natural = widths.clone();
+        let cap = (avail * 3 / 10).max(20);
+        for i in (0..n).filter(|i| !wraps[*i]) {
+            widths[i] = widths[i].min(cap);
         }
-        widths[i] = w - 1;
+        let fixed: usize = (0..n).filter(|i| !wraps[*i]).map(|i| widths[i]).sum();
+        let wrapping: Vec<usize> = (0..n).filter(|i| wraps[*i]).collect();
+        if !wrapping.is_empty() {
+            let share = (avail.saturating_sub(fixed) / wrapping.len()).max(20);
+            for &i in &wrapping {
+                widths[i] = natural[i].min(share);
+            }
+        }
+        // Spare room back to the capped columns, the most cut first.
+        while widths.iter().sum::<usize>() < avail {
+            let Some(i) = (0..n).filter(|i| widths[*i] < natural[*i]).max_by_key(|i| natural[*i] - widths[*i]) else {
+                break;
+            };
+            widths[i] += 1;
+        }
+        // Still too wide (a narrow terminal): shrink whatever is widest.
+        while widths.iter().sum::<usize>() > avail {
+            let (i, w) = widths.iter().enumerate().max_by_key(|(_, w)| **w).map(|(i, w)| (i, *w)).unwrap();
+            if w <= 8 {
+                break;
+            }
+            widths[i] = w - 1;
+        }
     }
     let pad = " ".repeat(indent);
-    let row = |cells: &[Cell]| -> String {
+    let line = |cells: &[Cell]| -> String {
         let parts: Vec<String> =
             (0..n).map(|i| cells.get(i).cloned().unwrap_or_default().render(st, widths[i])).collect();
         if boxed {
@@ -281,6 +334,16 @@ pub fn table(st: &Style, header: &[Cell], rows: &[Vec<Cell>], indent: usize) -> 
         } else {
             format!("{pad}{}", parts.join("  ")).trim_end().to_string()
         }
+    };
+    // A row is as many lines as its tallest wrapped cell.
+    let row = |cells: &[Cell]| -> String {
+        let split: Vec<Vec<Cell>> =
+            (0..n).map(|i| cells.get(i).cloned().unwrap_or_default().lines(widths[i])).collect();
+        let height = split.iter().map(Vec::len).max().unwrap_or(1);
+        (0..height)
+            .map(|k| line(&split.iter().map(|ls| ls.get(k).cloned().unwrap_or_default()).collect::<Vec<_>>()))
+            .collect::<Vec<_>>()
+            .join("\n")
     };
     let rule = |l: &str, m: &str, r: &str| -> String {
         let segs: Vec<String> = widths.iter().map(|w| "─".repeat(w + 2)).collect();
@@ -303,6 +366,16 @@ pub fn table(st: &Style, header: &[Cell], rows: &[Vec<Cell>], indent: usize) -> 
     out.join("\n") + "\n"
 }
 
+/// Plain text wrapped at spaces to `width`, each line after the first indented by `indent`.
+fn wrap_text(text: &str, width: usize, indent: &str) -> String {
+    let cell = Cell::new(text).wrap();
+    cell.lines(width.saturating_sub(indent.chars().count()).max(20))
+        .into_iter()
+        .map(|c| c.text)
+        .collect::<Vec<_>>()
+        .join(&format!("\n{indent}"))
+}
+
 /// What a candidate is, short: `Class::member`, a file's name, an export's name.
 pub fn what(c: &Candidate) -> String {
     if c.kind == "file" {
@@ -322,11 +395,13 @@ fn at(c: &Candidate) -> String {
 }
 
 /// `scupper scan`'s answer: what to do, then the details.
+#[allow(clippy::too_many_arguments)]
 pub fn scan(
     r: &ScanResult,
     shown: &[&Candidate],
     limit: usize,
     narrowed: bool,
+    full: bool,
     st: &Style,
     links: &Links,
     source: &str,
@@ -342,13 +417,12 @@ pub fn scan(
         Links::None => None,
     };
     o += &format!("  {}  {}\n", st.dim("Scanned"), st.link(source, root_link.as_deref()));
-    o += &format!("  {}    {}\n", st.dim("Stack"), crate::report::stack_line(r));
     o += &format!(
-        "  {}      {}  {}\n",
-        st.dim("Run"),
-        r.run_id,
-        st.dim(&format!("{:.1}s, replay with `scupper replay {}`", r.seconds, r.run_id))
+        "  {}    {}\n",
+        st.dim("Stack"),
+        wrap_text(&crate::report::stack_line(r), st.width.saturating_sub(11), "           ")
     );
+    o += &format!("  {}      {}  {}\n", st.dim("Run"), r.run_id, st.dim(&format!("{:.1}s", r.seconds)));
     for w in &r.warnings {
         o += &format!("  {} {w}\n", st.yellow("warning"));
     }
@@ -365,13 +439,13 @@ pub fn scan(
         "  {}  {}  {}\n",
         st.green(&n(a)),
         st.green("safe to remove "),
-        st.dim("nothing refers to them, and they haven't changed in a while")
+        st.dim("nothing refers to them, unchanged for a while")
     );
     o += &format!(
         "  {}  {}  {}\n",
         st.yellow(&n(b)),
         st.yellow("check first    "),
-        st.dim("probably unused, but answer one question each (listed below)")
+        st.dim("probably unused: one question each (below)")
     );
     o += &format!(
         "  {}  {}  {}\n",
@@ -387,8 +461,12 @@ pub fn scan(
             "  {} {}\n     {}\n",
             st.green("1."),
             st.code(&format!("scupper fix {target}")),
-            st.dim(&format!(
-                "removes the {a} safe item(s) in a private copy, checks the code still builds and passes its tests, and gives you patches to apply. Your repository isn't touched."
+            st.dim(&wrap_text(
+                &format!(
+                    "removes the {a} safe item(s) in a private copy, checks the code still builds and passes its tests, and gives you patches to apply. Your repository isn't touched."
+                ),
+                st.width,
+                "     "
             ))
         );
     }
@@ -397,8 +475,12 @@ pub fn scan(
             "  {} {}\n     {}\n",
             st.green(if a > 0 { "2." } else { "1." }),
             st.code(&format!("scupper report {target} --out dead-code.md")),
-            st.dim(&format!(
-                "a report to review the {b} to check: each has its question. If the answer is \"unused\", delete it yourself; if it's needed, add a `@scupper-keep` comment above it."
+            st.dim(&wrap_text(
+                &format!(
+                    "a report to review the {b} to check: each has its question. If the answer is \"unused\", delete it yourself; if it's needed, add a `@scupper-keep` comment above it."
+                ),
+                st.width,
+                "     "
             ))
         );
     }
@@ -432,29 +514,54 @@ pub fn scan(
         return o;
     }
     let list = |tier: &str| -> Vec<&&Candidate> { shown.iter().filter(|c| r.tier(c) == tier).collect() };
-    let mut left = limit;
-    for (tier, title, why_title) in [("A", "Safe to remove", "Why it's unused"), ("B", "Check first", "The question")] {
+    let mut left = if full { usize::MAX } else { limit };
+    let groups: &[(&str, &str, &str)] = if full {
+        &[
+            ("A", "Safe to remove", "Why it's unused"),
+            ("B", "Check first", "The question"),
+            ("C", "Keep", "Why it's kept"),
+        ]
+    } else {
+        &[("A", "Safe to remove", "Why it's unused"), ("B", "Check first", "The question")]
+    };
+    for (tier, title, why_title) in groups {
         let items = list(tier);
         if items.is_empty() || left == 0 {
             continue;
         }
         let head = format!("{title} ({})", items.len());
-        o += &format!("\n  {}\n", if tier == "A" { st.green(&head) } else { st.yellow(&head) });
-        let header = vec![Cell::new("What"), Cell::new("Where"), Cell::new(why_title)];
+        o += &format!(
+            "\n  {}\n",
+            match *tier {
+                "A" => st.green(&head),
+                "B" => st.yellow(&head),
+                _ => st.bold(&head),
+            }
+        );
+        let mut header = vec![Cell::new("What"), Cell::new("Where")];
+        if full {
+            header.push(Cell::new("Changed"));
+        }
+        header.push(Cell::new(*why_title));
         let rows: Vec<Vec<Cell>> = items
             .iter()
             .take(left)
             .map(|c| {
-                let why = if tier == "A" {
-                    unused_because(c)
-                } else {
-                    r.assessments.get(&c.id()).and_then(|a| a.reasons.first().cloned()).unwrap_or_default()
+                let reasons = r.assessments.get(&c.id()).map(|a| a.reasons.clone()).unwrap_or_default();
+                let why = match *tier {
+                    "A" => unused_because(c),
+                    "B" => reasons.join("; "),
+                    _ => reasons.first().cloned().unwrap_or_default(),
                 };
-                vec![
+                let mut row = vec![
                     Cell::new(format!("{} {}", c.kind.replace('_', " "), what(c))),
                     Cell::new(at(c)).keep_end().link(links.target(&c.file, c.line)),
-                    Cell::new(why).paint(|s, t| s.dim(t)),
-                ]
+                ];
+                if full {
+                    row.push(Cell::new(crate::report::age(&r.evidence_of(c))).paint(|s, t| s.dim(t)));
+                }
+                row.push(Cell::new(why).wrap().paint(|s, t| s.dim(t)));
+                row
             })
             .collect();
         o += &table(st, &header, &rows, 2);
@@ -506,6 +613,21 @@ mod tests {
         assert_eq!(st.link("a.php:3", Some("https://x")), "a.php:3");
         st.color = true;
         assert_eq!(st.link("a.php:3", Some("https://x")), "\x1b]8;;https://x\x1b\\a.php:3\x1b]8;;\x1b\\");
+    }
+
+    #[test]
+    fn long_sentences_wrap_instead_of_being_cut() {
+        let header = vec![Cell::new("What"), Cell::new("Why")];
+        let why = "changed 8 days ago: it may not be wired up yet; enum values can be stored in databases";
+        let rows = vec![vec![Cell::new("enum member AGENT_LEAVE"), Cell::new(why).wrap()]];
+        let out = table(&Style::plain(60), &header, &rows, 2);
+        assert!(out.lines().all(|l| l.chars().count() <= 60), "{out}");
+        assert!(out.lines().count() > 2, "{out}");
+        // The Why column, read down: the whole sentence, nothing cut.
+        let col = out.lines().next().unwrap().find("Why").unwrap();
+        let joined: Vec<String> =
+            out.lines().skip(1).map(|l| l.chars().skip(col).collect::<String>().trim().to_string()).collect();
+        assert_eq!(joined.join(" "), why, "{out}");
     }
 
     #[test]

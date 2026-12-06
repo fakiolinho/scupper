@@ -12,8 +12,8 @@ Scupper analyses the repository, checks the evidence for every candidate, and te
 ```text
   88 things look unused
 
-    14  safe to remove   nothing refers to them, and they haven't changed in a while
-    43  check first      probably unused, but answer one question each (listed below)
+    14  safe to remove   nothing refers to them, unchanged for a while
+    43  check first      probably unused: one question each (below)
     31  keep             something still uses them: nothing to do
 
   Next

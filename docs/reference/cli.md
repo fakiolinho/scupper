@@ -44,12 +44,12 @@ Find dead-code candidates and give each a tier. `PATH` defaults to the current d
 
 ## `scupper report [PATH]`
 
-A report for review.
+Everything a scan found, for review: what to do, then every item in its group (safe to remove, check first, keep) with where it is, when it last changed and why. In a terminal it's formatted like `scan` (tables that fit the width, long questions wrapped, `--style boxed` for borders, clickable paths); written to a file or piped, it's Markdown to share.
 
 | Option | Default | |
 |---|---|---|
 | `--run ID` | | Report on a recorded scan instead of scanning again |
-| `--format md\|json` | `md` | |
+| `--format auto\|text\|md\|json` | `auto` | `auto`: formatted in a terminal; Markdown for a file or a pipe (JSON for a `.json` file) |
 | `--out FILE` | stdout | |
 
 ## `scupper replay RUN_ID`

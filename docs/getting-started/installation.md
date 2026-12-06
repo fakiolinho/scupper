@@ -7,8 +7,8 @@ Scupper is a single binary.
     Download the archive for your system from the [latest release](https://github.com/fakiolinho/scupper/releases/latest): macOS (Apple Silicon or Intel) or Linux (x86_64 or arm64). Check it against `SHA256SUMS`, unpack it, and put `scupper` on your `PATH`:
 
     ```bash
-    tar -xzf scupper-v0.4.0-aarch64-apple-darwin.tar.gz
-    sudo mv scupper-v0.4.0-aarch64-apple-darwin/scupper /usr/local/bin/
+    tar -xzf scupper-v0.4.1-aarch64-apple-darwin.tar.gz
+    sudo mv scupper-v0.4.1-aarch64-apple-darwin/scupper /usr/local/bin/
     ```
 
     On macOS, a binary downloaded with a browser may need `xattr -d com.apple.quarantine /usr/local/bin/scupper` before its first run.
@@ -47,7 +47,7 @@ scupper doctor
 ```
 
 ```text
-  ✔ scupper   0.4.0
+  ✔ scupper   0.4.1
   ✔ git       git version 2.47.0
   ✔ docker    running (27.3.1)
   journal   /home/you/.scupper/journal.db

@@ -407,10 +407,6 @@ pub fn scan(
     source: &str,
 ) -> String {
     let mut o = String::new();
-    if st.color {
-        o += &st.banner(DOCS);
-        o += "\n";
-    }
     let root_link = match links {
         Links::Web { base, .. } => Some(base.clone()),
         Links::Local { root } => Some(format!("file://{}", root.display())),

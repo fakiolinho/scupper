@@ -63,6 +63,10 @@ struct Show {
 
 #[derive(Clone, ValueEnum)]
 enum Format {
+    /// Formatted for the terminal when shown there, Markdown when written to a file or piped
+    Auto,
+    /// Formatted for the terminal (tables, color and links where supported)
+    Text,
     Md,
     Json,
 }
@@ -85,7 +89,7 @@ enum Command {
         /// Report on a recorded scan instead of scanning again
         #[arg(long)]
         run: Option<String>,
-        #[arg(long, value_enum, default_value = "md")]
+        #[arg(long, value_enum, default_value = "auto")]
         format: Format,
         /// Write to this file instead of stdout
         #[arg(long)]
@@ -198,7 +202,7 @@ fn emit(r: &ScanResult, show: &Show, st: &ui::Style, links: &ui::Links, source: 
     }
     let shown = filtered(r, show);
     let narrowed = !show.kind.is_empty() || !show.tier.is_empty();
-    print!("{}", ui::scan(r, &shown, show.limit, narrowed, st, links, source));
+    print!("{}", ui::scan(r, &shown, show.limit, narrowed, false, st, links, source));
 }
 
 fn render_fix(r: &fix::FixResult) {
@@ -287,18 +291,43 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             emit(&r, &show, &st, &links, &source);
         }
         Command::Report { path, run, format, out } => {
-            let (r, links) = match run {
-                Some(id) => (scan::replay(&journal, &id)?, ui::Links::None),
+            let (r, links, source) = match run {
+                Some(id) => {
+                    let r = scan::replay(&journal, &id)?;
+                    let root = PathBuf::from(&r.root);
+                    let source = r.root.clone();
+                    (r, ui::Links::Local { root }, source)
+                }
                 None => {
-                    let (dir, links, _) = open(&path)?;
-                    (scan::scan(&dir, &journal)?, links)
+                    let (dir, links, source) = open(&path)?;
+                    (scan::scan(&dir, &journal)?, links, source)
                 }
             };
+            // In a terminal, a formatted report; to a file or a pipe, Markdown (or JSON for a .json file).
+            let format = match format {
+                Format::Auto => match &out {
+                    Some(p) if p.extension().is_some_and(|e| e == "json") => Format::Json,
+                    Some(_) => Format::Md,
+                    None if std::io::IsTerminal::is_terminal(&std::io::stdout()) => Format::Text,
+                    None => Format::Md,
+                },
+                f => f,
+            };
+            if let (Format::Text, None) = (&format, &out) {
+                let all: Vec<&candidate::Candidate> = r.candidates.iter().collect();
+                print!("{}", ui::scan(&r, &all, usize::MAX, false, true, &st, &links, &source));
+                return Ok(ExitCode::SUCCESS);
+            }
             // Markdown links only to the web: a local path means nothing to the report's readers.
             let md_links = if matches!(links, ui::Links::Web { .. }) { links } else { ui::Links::None };
             let text = match format {
                 Format::Json => serde_json::to_string_pretty(&r.to_json()).unwrap(),
-                Format::Md => report::render(&r, &generated(), &md_links),
+                Format::Text => {
+                    let all: Vec<&candidate::Candidate> = r.candidates.iter().collect();
+                    let plain = ui::Style { color: false, ..st };
+                    ui::scan(&r, &all, usize::MAX, false, true, &plain, &ui::Links::None, &source)
+                }
+                Format::Md | Format::Auto => report::render(&r, &generated(), &md_links),
             };
             match out {
                 Some(p) => {

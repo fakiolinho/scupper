@@ -36,7 +36,7 @@ fn name(c: &Candidate) -> String {
     format!("`{}`", c.symbol)
 }
 
-fn age(ev: &Map<String, Value>) -> String {
+pub fn age(ev: &Map<String, Value>) -> String {
     let a = ev.get("age");
     if a.and_then(|a| a.get("uncommitted")).and_then(Value::as_bool).unwrap_or(false) {
         return "uncommitted".into();

@@ -363,6 +363,7 @@ mod tests {
         // Typed accesses (E5): `$this->archive()` in Reports doesn't keep Mailer::archive alive,
         // but typed properties and parameters reach overrides and implementations, and closures,
         // reassigned variables and names `__call` may forward stay name-based.
+        // A plugin extending a platform class that only tests stub (tests/stubs) keeps its hooks.
         // Commented-out references don't count.
     }
 

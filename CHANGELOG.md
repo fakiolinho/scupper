@@ -4,6 +4,14 @@ All notable changes to Scupper are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- **PostgreSQL for PHP test suites.** Laravel suites on PostgreSQL get a fresh Postgres 16 (with pgvector and the contrib extensions) for every verification run, as MySQL suites already did.
+
+### Fixed
+
+- **Plugins for stubbed platforms.** A class extending a platform class that the project only defines in its tests (a stub of OpenCart's or WordPress's base class) keeps all its members, since the platform calls them by name. Before, a plugin's `uninstall()` could be reported unused.
+
 ## [0.2.0] - 2026-12-06
 
 Scupper now tells you what to do with what it finds, works on repositories by URL, and shows its progress.

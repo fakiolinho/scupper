@@ -63,9 +63,17 @@ fn dotenv(path: &Path) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// The MySQL a Laravel test suite expects, if it expects one: credentials from phpunit.xml
-/// (which may force them), host names from phpunit.xml and the env files.
-pub fn laravel_database(root: &Path) -> Option<(Service, BTreeMap<String, String>)> {
+/// The database a Laravel test suite needs: the container, the app's environment, and the
+/// shell to run before the tests (the PDO driver, then wait until the database answers).
+pub struct Database {
+    pub service: Service,
+    pub env: BTreeMap<String, String>,
+    pub setup: String,
+}
+
+/// The MySQL or Postgres a Laravel test suite expects, if it expects one: credentials from
+/// phpunit.xml (which may force them), host names from phpunit.xml and the env files.
+pub fn laravel_database(root: &Path) -> Option<Database> {
     let unit = phpunit_env(root);
     let testing = dotenv(&root.join(".env.testing"));
     let example = dotenv(&root.join(".env.example"));
@@ -75,12 +83,14 @@ pub fn laravel_database(root: &Path) -> Option<(Service, BTreeMap<String, String
         .or(example.get("DB_CONNECTION"))
         .cloned()
         .unwrap_or_else(|| "mysql".into());
-    // `mysql_testing` and similar custom connections are MySQL too; sqlite needs nothing.
-    if !(connection.contains("mysql") || connection.contains("mariadb")) {
+    // Custom connection names (`mysql_testing`) name their driver; sqlite needs nothing.
+    let postgres = connection.contains("pgsql") || connection.contains("postgres");
+    if !(postgres || connection.contains("mysql") || connection.contains("mariadb")) {
         return None;
     }
     let database = unit.get("DB_DATABASE").cloned().unwrap_or_else(|| "testing".into());
-    let user = unit.get("DB_USERNAME").cloned().unwrap_or_else(|| "root".into());
+    let default_user = if postgres { "scupper" } else { "root" };
+    let user = unit.get("DB_USERNAME").cloned().unwrap_or_else(|| default_user.into());
     let password = unit.get("DB_PASSWORD").cloned().unwrap_or_else(|| "scupper".into());
     let host = unit.get("DB_HOST").cloned().unwrap_or_else(|| "scupper-db".into());
     let mut aliases: Vec<String> = ["scupper-db".to_string(), host.clone()]
@@ -90,23 +100,44 @@ pub fn laravel_database(root: &Path) -> Option<(Service, BTreeMap<String, String
         .collect();
     aliases.sort();
     aliases.dedup();
-    let mut db_env = map(&[("MYSQL_DATABASE", &database)]);
-    if user == "root" {
-        db_env.insert("MYSQL_ROOT_PASSWORD".into(), password.clone());
+    let (image, port, db_env, driver, dsn) = if postgres {
+        // pgvector's image is Postgres 16 with the vector extension; contrib ones (pg_trgm) come with it.
+        (
+            "pgvector/pgvector:pg16",
+            "5432",
+            map(&[("POSTGRES_DB", &database), ("POSTGRES_USER", &user), ("POSTGRES_PASSWORD", &password)]),
+            "pgsql",
+            format!("pgsql:host={host};port=5432;dbname={database}"),
+        )
     } else {
-        db_env.insert("MYSQL_ROOT_PASSWORD".into(), "scupper-root".into());
-        db_env.insert("MYSQL_USER".into(), user.clone());
-        db_env.insert("MYSQL_PASSWORD".into(), password.clone());
-    }
+        let mut env = map(&[("MYSQL_DATABASE", &database)]);
+        if user == "root" {
+            env.insert("MYSQL_ROOT_PASSWORD".into(), password.clone());
+        } else {
+            env.insert("MYSQL_ROOT_PASSWORD".into(), "scupper-root".into());
+            env.insert("MYSQL_USER".into(), user.clone());
+            env.insert("MYSQL_PASSWORD".into(), password.clone());
+        }
+        ("mysql:8.0", "3306", env, "mysql", format!("mysql:host={host};port=3306"))
+    };
     let app_env = map(&[
-        ("DB_CONNECTION", "mysql"),
+        ("DB_CONNECTION", driver),
         ("DB_HOST", &host),
-        ("DB_PORT", "3306"),
+        ("DB_PORT", port),
         ("DB_DATABASE", &database),
         ("DB_USERNAME", &user),
         ("DB_PASSWORD", &password),
     ]);
-    Some((Service { image: "mysql:8.0".into(), aliases, env: db_env }, app_env))
+    // pdo_mysql builds from the php image's bundled sources; pdo_pgsql needs libpq's headers first.
+    let install = if postgres {
+        "(php -m | grep -qi pdo_pgsql || ((apt-get update -qq && apt-get install -y -qq libpq-dev) >/dev/null 2>&1 && docker-php-ext-install pdo_pgsql >/dev/null 2>&1))"
+    } else {
+        "(php -m | grep -qi pdo_mysql || docker-php-ext-install pdo_mysql >/dev/null 2>&1)"
+    };
+    let setup = format!(
+        "{install} && for i in $(seq 1 60); do php -r 'try {{ new PDO(\"{dsn}\", \"{user}\", \"{password}\"); exit(0); }} catch (Throwable $e) {{ exit(1); }}' && break; sleep 2; done; "
+    );
+    Some(Database { service: Service { image: image.into(), aliases, env: db_env }, env: app_env, setup })
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -265,14 +296,8 @@ pub fn php_plan(root: &Path) -> Option<Plan> {
         let runner = if requires("pestphp/pest") { "vendor/bin/pest" } else { "vendor/bin/phpunit" };
         // Large suites exhaust PHP's default 128 MB.
         let mut test = format!("php -d memory_limit=-1 {runner}");
-        if let Some((_, env)) = laravel_database(root).filter(|_| requires("laravel/framework")) {
-            // The php images build pdo_mysql from bundled sources (no package downloads), then wait for MySQL.
-            let (h, u, pw) = (&env["DB_HOST"], &env["DB_USERNAME"], &env["DB_PASSWORD"]);
-            test = format!(
-                "(php -m | grep -qi pdo_mysql || docker-php-ext-install pdo_mysql >/dev/null 2>&1) && \
-                 for i in $(seq 1 60); do php -r 'try {{ new PDO(\"mysql:host={h};port=3306\", \"{u}\", \"{pw}\"); exit(0); }} catch (Throwable $e) {{ exit(1); }}' && break; sleep 2; done; \
-                 {test}"
-            );
+        if let Some(db) = laravel_database(root).filter(|_| requires("laravel/framework")) {
+            test = format!("{}{test}", db.setup);
         }
         // Per-test results, so a suite that already has a few failures still counts.
         let test = format!(
@@ -286,8 +311,8 @@ pub fn php_plan(root: &Path) -> Option<Plan> {
         None
     };
     let mut env = map(&[("COMPOSER_CACHE_DIR", "/tmp/composer-cache"), ("APP_ENV", "testing")]);
-    if let Some((_, db)) = &database {
-        env.extend(db.clone());
+    if let Some(db) = &database {
+        env.extend(db.env.clone());
     }
     Some(Plan {
         language: "php".into(),
@@ -298,7 +323,7 @@ pub fn php_plan(root: &Path) -> Option<Plan> {
         checks,
         env,
         caches: map(&[("scupper-cache-composer", "/tmp/composer-cache")]),
-        services: database.map(|(s, _)| vec![s]).unwrap_or_default(),
+        services: database.map(|d| vec![d.service]).unwrap_or_default(),
     })
 }
 
@@ -679,12 +704,24 @@ mod tests {
         std::fs::write(dir.path().join(".env.example"), "DB_CONNECTION=mysql\nDB_HOST=mysql\nDB_DATABASE=shop\n")
             .unwrap();
         std::fs::write(dir.path().join(".env.testing"), "DB_CONNECTION=mysql_testing\n").unwrap();
-        let (svc, env) = laravel_database(dir.path()).unwrap();
+        let db = laravel_database(dir.path()).unwrap();
+        let (svc, env) = (db.service, db.env);
         assert_eq!(svc.image, "mysql:8.0");
         assert_eq!(svc.aliases, ["db", "mysql", "scupper-db"]);
         assert_eq!(svc.env["MYSQL_DATABASE"], "testing");
         assert_eq!(svc.env["MYSQL_ROOT_PASSWORD"], env["DB_PASSWORD"]);
         assert_eq!((env["DB_HOST"].as_str(), env["DB_USERNAME"].as_str()), ("db", "root"));
+        // Postgres: the pgvector image, the suite's credentials, pdo_pgsql installed first.
+        std::fs::write(
+            dir.path().join("phpunit.xml"),
+            r#"<env name="DB_CONNECTION" value="pgsql"/><env name="DB_HOST" value="db"/><env name="DB_USERNAME" value="sail"/><env name="DB_PASSWORD" value="password"/>"#,
+        )
+        .unwrap();
+        let pg = laravel_database(dir.path()).unwrap();
+        assert_eq!(pg.service.image, "pgvector/pgvector:pg16");
+        assert_eq!(pg.service.env["POSTGRES_USER"], "sail");
+        assert_eq!((pg.env["DB_CONNECTION"].as_str(), pg.env["DB_PORT"].as_str()), ("pgsql", "5432"));
+        assert!(pg.setup.contains("pdo_pgsql") && pg.setup.contains("pgsql:host=db;port=5432;dbname=testing"));
         // A suite on SQLite needs nothing.
         std::fs::write(dir.path().join("phpunit.xml"), r#"<env name="DB_CONNECTION" value="sqlite"/>"#).unwrap();
         assert!(laravel_database(dir.path()).is_none());

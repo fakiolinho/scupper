@@ -450,7 +450,14 @@ impl<'a> Reach<'a> {
                 Base::Imported(f, n) => self.idx.files[*f].top.get(n).cloned().unwrap_or_default(),
                 Base::Fqn(q) => self.fqn.get(&q.trim_start_matches('\\').to_lowercase()).cloned().unwrap_or_default(),
             };
-            let classes: Vec<usize> = targets.into_iter().filter(|&t| self.idx.decls[t].kind.is_class_like()).collect();
+            let mut classes: Vec<usize> =
+                targets.into_iter().filter(|&t| self.idx.decls[t].kind.is_class_like()).collect();
+            // Production code doesn't really extend a class that only exists in tests: those
+            // tests stub a framework class (OpenCart's Controller, WordPress's WP_Widget), so
+            // the base is the framework's, outside the project.
+            if !crate::walk::is_test_path(&self.idx.files[decl.file].path) {
+                classes.retain(|&t| !crate::walk::is_test_path(&self.idx.files[self.idx.decls[t].file].path));
+            }
             if classes.is_empty() || classes.into_iter().any(|t| self.is_external_rooted(t)) {
                 result = true;
                 break;

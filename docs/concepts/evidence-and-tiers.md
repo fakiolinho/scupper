@@ -18,6 +18,8 @@ A candidate is what the engine found unreachable. That's not proof: code can be 
 
 ## Tiers
 
+The output names each tier by what to do with it: **A** is "safe to remove", **B** is "check first", **C** is "keep".
+
 | Tier | Meaning | What happens |
 |---|---|---|
 | **A** | No references of any kind, not framework-wired, older than 30 days | Removed by `scupper fix` |

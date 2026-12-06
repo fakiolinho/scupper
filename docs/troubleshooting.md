@@ -24,6 +24,6 @@ The project has no `typecheck`, `build` or `test` scripts. The engine's re-check
 
 Packagist can block package versions that are flagged as malicious, and Composer then refuses the lockfile. Scupper doesn't work around this. Update or remove the package; lint-level verification still runs meanwhile.
 
-## A live symbol is in tier A
+## A live symbol is marked safe to remove (tier A)
 
 Keep it with `@scupper-keep` and [report a false positive](guides/false-positives.md).

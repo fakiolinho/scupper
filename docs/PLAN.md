@@ -2,7 +2,7 @@
 
 > Working name. A scupper is the opening in a ship's side that drains water off the deck; it fits next to Jackline. Alternatives if the name is taken: Bilge, Deadwood, Prune.
 >
-> Status: M0, M1, E1, E4 and M2 done, and M4's pull request writer (5 December 2026). Scupper is a single Rust binary: scan, evidence, tiers and a report on its own engine for TS/JS, PHP and Python, and `scupper fix`, which removes tier A as deletion-only change sets verified in Docker. Results: [M0-findings.md](M0-findings.md), [M1-findings.md](M1-findings.md), [E1-findings.md](E1-findings.md), [E4-findings.md](E4-findings.md), [M2-findings.md](M2-findings.md).
+> Status (6 December 2026, release 0.4.1): M0, M1, M2, E1, E4 and E5 are done; from M3, the CI fixer (`fix --fixer`); from M4, the pull request writer and `fix --pr`. Scupper is one Rust binary on crates.io, scans repositories by path or URL, and verifies removals in Docker with MySQL or Postgres for test suites. Next: independent reviewer agents (M3), CODEOWNERS routing and a GitHub Action (M4), runtime evidence (M5), more languages. Results: [M0](M0-findings.md), [M1](M1-findings.md), [E1](E1-findings.md), [E4](E4-findings.md), [M2](M2-findings.md).
 >
 > **Direction, decided 5 December 2026:**
 > - Scupper is a **free, open-source tool**, not a business. There is no pricing, no paid tier and no sales.

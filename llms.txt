@@ -6,10 +6,13 @@ Install: a binary from https://github.com/fakiolinho/scupper/releases/latest (ma
 
 ## Commands
 
-- `scupper scan [PATH] [--json] [--tier A|B|C] [--kind KIND] [--limit N]`: candidates with a tier each.
-- `scupper report [PATH] [--run RUN_ID] [--format md|json] [--out FILE]`: a report for review.
+PATH can be a local path or a git URL (https://, git@, ssh://); URLs are cloned under ~/.scupper/remotes/.
+
+- `scupper scan [PATH] [--json] [--tier A|B|C] [--kind KIND] [--limit N]`: what's unused, grouped as safe to remove (A), check first (B) and keep (C), with the next command for each.
+- `scupper report [PATH] [--run RUN_ID] [--format auto|text|md|json] [--out FILE]`: every item for review. Formatted in a terminal; Markdown to a file or pipe.
 - `scupper replay RUN_ID`: re-show a recorded scan; nothing executes.
-- `scupper fix [PATH] [--no-verify] [--only SET] [--max-files N] [--branches] [--json]`: remove tier A as deletion-only change sets in private clones under ~/.scupper/fixes/, re-checked by the engine and verified in Docker against a baseline. Ends with patches; `--branches` pushes `scupper/<set>`.
+- `scupper fix [PATH] [--pr] [--fixer] [--no-verify] [--only SET] [--max-files N] [--branches] [--json]`: remove tier A as deletion-only change sets in private clones under ~/.scupper/fixes/, re-checked by the engine and verified in Docker against a baseline (test suites compared test by test, with a MySQL or Postgres container when needed). Ends with patches and PR descriptions; `--pr` opens a pull request per verified set (GitHub CLI); `--fixer` lets Claude repair failing sets by restoring items or deleting lines that use removed code (needs ANTHROPIC_API_KEY).
+- Global: `--style plain|boxed`, `--color auto|always|never`. Clickable paths: local files for a local repository, the host's file view at the scanned commit for a URL.
 - `scupper engine analyse PATH`, `scupper engine unused-imports PATH`: the engine alone (JSON).
 - `scupper doctor`: check git and Docker.
 

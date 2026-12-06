@@ -35,7 +35,7 @@ What each group means for you:
 Narrow it down:
 
 ```bash
-scupper scan . --tier A              # only tier A
+scupper scan . --tier A              # only "safe to remove" (B: check first, C: keep)
 scupper scan . --kind file --limit 0 # count unused files only
 scupper scan . --json > scan.json    # everything, with evidence
 ```
@@ -43,10 +43,11 @@ scupper scan . --json > scan.json    # everything, with evidence
 ## 2. Read the report
 
 ```bash
-scupper report path/to/repo --out dead-code.md
+scupper report path/to/repo --style boxed        # in the terminal
+scupper report path/to/repo --out dead-code.md   # Markdown, to share
 ```
 
-The report is written for review: tier A grouped by file with why each is dead, tier B with the question to answer, and why tier C is kept. To report on a scan you already ran, without scanning again:
+The report lists every item in its group (safe to remove, check first, keep) with where it is, when it last changed, and why it's unused, the question to answer, or why it's kept. In a terminal it's formatted, with long questions wrapped and clickable paths; written to a file or piped, it's Markdown. To report on a scan you already ran, without scanning again:
 
 ```bash
 scupper report --run scan-20261205-172045-fb9015

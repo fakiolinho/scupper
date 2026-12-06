@@ -9,7 +9,10 @@ Only if you ask. Analysis, evidence, removal and verification are all determinis
 **Does it send my code anywhere?**
 No, unless you use `--fixer`: then the failing set's diff, the failure log and the files the fixer reads are sent to the Claude API. Everything else runs locally. Verification runs your project's install and test commands in Docker, which download packages the way your CI does.
 
-**Why does nothing reach tier A?**
+**What do "safe to remove", "check first" and "keep" mean?**
+They're the three tiers, A, B and C: no references at all (removed by `scupper fix`); probably unused but with one question for you; and still referenced somewhere. See [Evidence and tiers](concepts/evidence-and-tiers.md).
+
+**Why is nothing safe to remove (tier A)?**
 Usually missing git history (a shallow clone), so ages are unknown, or code changed in the last 30 days. Check the reasons in `scupper scan --tier B`.
 
 **Why are unused dependencies never removed?**

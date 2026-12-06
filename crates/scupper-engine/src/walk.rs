@@ -171,3 +171,9 @@ pub fn glob_to_regex(pattern: &str) -> String {
     re.push('$');
     re
 }
+
+/// Is this a test file (a test, a fixture, a stub)? By the usual directory and name conventions.
+pub fn is_test_path(path: &str) -> bool {
+    crate::re!(r"(^|/)(tests?|__tests__|specs?)/|(Test|_test|\.test|\.spec)\.[A-Za-z]+$|(^|/)test_[^/]*\.py$")
+        .is_match(path)
+}

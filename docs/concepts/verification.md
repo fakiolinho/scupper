@@ -33,7 +33,9 @@ If the baseline has no passing checks at all, the set is **unverified** and says
     - **php-lint:** `php -l` on every PHP file.
     - **artisan-boot:** the application boots (`php artisan list`), for Laravel.
     - **artisan-routes:** every route resolves (`php artisan route:list`), for Laravel.
-    - **test:** PHPUnit or Pest, compared test by test. When the suite uses MySQL (`DB_CONNECTION` in `phpunit.xml`, `.env.testing` or `.env.example`), a fresh `mysql:8.0` container runs next to it on a private network, under every host name the project uses (`DB_HOST`) and with the credentials `phpunit.xml` sets; `pdo_mysql` is built from the PHP image's bundled sources.
+    - **test:** PHPUnit or Pest, compared test by test. When the suite uses a database (`DB_CONNECTION` in `phpunit.xml`, `.env.testing` or `.env.example`), a fresh one runs next to it on a private network, under every host name the project uses (`DB_HOST`) and with the credentials `phpunit.xml` sets:
+        - **MySQL / MariaDB:** `mysql:8.0`; `pdo_mysql` is built from the PHP image's bundled sources.
+        - **PostgreSQL:** `pgvector/pgvector:pg16` (Postgres 16 with pgvector, and the contrib extensions such as `pg_trgm`); `pdo_pgsql` is built after installing `libpq-dev`.
 
 === "Python"
 

@@ -27,6 +27,8 @@ Scupper's engine is its own: tree-sitter parses, and everything after that is Sc
 
 Class members are matched by name: a method counts as used if any reachable code calls a method of that name. That's conservative: it can miss dead members, but it doesn't report live ones. A class whose base class is outside the project keeps all its members, because the framework may call them.
 
+A base class that the project only defines **in its tests** counts as outside the project too. Plugins for platforms such as OpenCart or WordPress extend the platform's classes, and their tests stub those classes so the plugin can load; the platform still calls the plugin's `install()`, `uninstall()` or hooks by name.
+
 **PHP: typed receivers.** When the receiver's class is certain, a member access only reaches that class's hierarchy: the class, its ancestors and traits (which may declare the member), and its subclasses (which may override it). A receiver is certain for:
 
 - `$this`, `self::`, `static::` and `parent::`, outside closures, traits and anonymous classes;

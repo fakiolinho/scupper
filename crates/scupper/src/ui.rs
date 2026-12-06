@@ -168,7 +168,7 @@ impl Style {
         format!("\x1b[{code}m{text}\x1b[0m")
     }
 
-    /// The "S" wordmark in the brand gradient, with name, tagline and a subtitle beside it.
+    /// The SCUPPER wordmark in the brand gradient, with the version, tagline and a subtitle beside it.
     pub fn banner(&self, subtitle: &str) -> String {
         let width = MARK[0].chars().count();
         let paint_row = |row: &str| -> String {
@@ -183,7 +183,7 @@ impl Style {
                 })
                 .collect()
         };
-        let title = format!("{}  {}", self.bold("scupper"), self.dim(env!("CARGO_PKG_VERSION")));
+        let title = self.bold(concat!("v", env!("CARGO_PKG_VERSION")));
         let tagline = self.dim("dead code, removed with proof");
         format!(
             "  {}   {title}\n  {}   {tagline}\n  {}   {}\n",
@@ -195,8 +195,9 @@ impl Style {
     }
 }
 
-/// The wordmark: an "S" in half-block letters.
-pub const MARK: [&str; 3] = ["▄▀▀▀▀", "▀▀▀▀▄", "▀▀▀▀ "];
+/// The wordmark: SCUPPER in half-block capitals, three rows high.
+pub const MARK: [&str; 3] =
+    ["▄▀▀▀ ▄▀▀▀ █  █ █▀▀▄ █▀▀▄ █▀▀▀ █▀▀▄", " ▀▀▄ █    █  █ █▀▀  █▀▀  █▀▀  █▀█ ", "▀▀▀   ▀▀▀  ▀▀  ▀    ▀    ▀▀▀▀ ▀  ▀"];
 pub const DOCS: &str = "https://fakiolinho.github.io/scupper/";
 
 /// A table cell: its visible text, plus how to show it (color, link).

@@ -4,6 +4,10 @@ All notable changes to Scupper are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Changed
+
+- **The banner spells SCUPPER** in half-block capitals, with the version, tagline and docs link beside it.
+
 ## [0.3.0] - 2026-12-06
 
 Verification covers PostgreSQL test suites, and plugins for platforms that tests stub keep their hooks.

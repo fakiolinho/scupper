@@ -1,133 +1,124 @@
 # Scupper
 
-[![Checks](https://github.com/fakiolinho/scupper/actions/workflows/checks.yml/badge.svg)](https://github.com/fakiolinho/scupper/actions/workflows/checks.yml) [![Docs](https://img.shields.io/badge/docs-fakiolinho.github.io%2Fscupper-blue)](https://fakiolinho.github.io/scupper/) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Checks](https://github.com/fakiolinho/scupper/actions/workflows/checks.yml/badge.svg)](https://github.com/fakiolinho/scupper/actions/workflows/checks.yml) [![crates.io](https://img.shields.io/crates/v/scupper.svg)](https://crates.io/crates/scupper) [![Release](https://img.shields.io/github/v/release/fakiolinho/scupper)](https://github.com/fakiolinho/scupper/releases/latest) [![Docs](https://img.shields.io/badge/docs-fakiolinho.github.io%2Fscupper-blue)](https://fakiolinho.github.io/scupper/) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-Scupper finds dead code and removes it with proof: small, deletion-only, verified change sets that a reviewer can approve in under two minutes.
+**Scupper finds dead code and removes it with proof.** It tells you what's safe to delete, what to check first and what to keep, then removes the safe part in small, deletion-only change sets, each one checked to still build and pass its tests before you see it.
 
-Scupper is free and open source. It finds dead code in **TypeScript/JavaScript (Vue, Svelte), PHP (Laravel) and Python** with its own analysis engine, written in Rust: tree-sitter for parsing, then Scupper's own indexing, module resolution, framework entry points and whole-graph reachability. See [docs/ENGINE.md](docs/ENGINE.md). It doesn't need your project installed (no `node_modules`, `vendor/` or virtualenv), and it analyses a typical app in under a second.
-
-On top of finding dead code, it does what detectors don't:
-
-- complete removal, including code that only the dead code used;
-- build and test verification in a sandbox;
-- scoped CI fixers;
-- independent reviewers;
-- an evidence table in every PR.
-
-Every step runs inside [Jackline](https://github.com/fakiolinho/jackline): each step is a granted tool effect under a budget, journaled before and after it runs, so every scan and fix can be replayed offline and shows exactly what it saw and did.
-
-Scupper is a single Rust binary. Nothing else to install: no Node, PHP or Python, and your project doesn't need its dependencies installed. Docker is only needed to verify removals.
-
-> **Status: M2 done, M4 started (pull requests).** `scupper scan` finds candidates and gives each one a confidence tier; `scupper fix` removes tier A candidates as small, deletion-only change sets in private clones, verifies each one in Docker, and with `--pr` opens a pull request for each. See [docs/PLAN.md](docs/PLAN.md) for the roadmap and the `docs/*-findings.md` files for results on real repositories.
+- **Its own engine** for **TypeScript/JavaScript** (Vue, Svelte, Nuxt, Next), **PHP** (Laravel) and **Python** (Django): tree-sitter for parsing, then Scupper's own indexing, module resolution, framework entry points and whole-graph reachability. Your project doesn't need its dependencies installed, and a 500k-line app scans in seconds.
+- **Evidence, not guesses.** Every candidate is checked for text references, framework wiring (routes, conventions), installed packages that call it by name, and recent changes.
+- **Deletion-only, verified removal.** Edits only ever delete, and Scupper proves it. Each change set is built and tested in Docker (with a MySQL or Postgres when the tests need one) and compared with the untouched code.
+- **Nothing touches your repository.** Scupper works in private clones and gives you patches, or pull requests if you ask.
+- **A single binary, free and open source (MIT).** Every run is journaled with [Jackline](https://github.com/fakiolinho/jackline) and can be replayed.
 
 **Documentation: [fakiolinho.github.io/scupper](https://fakiolinho.github.io/scupper/)**
 
+## Install
+
+```bash
+cargo install --locked scupper        # Rust 1.90+
+```
+
+Or download a binary for macOS or Linux from the [latest release](https://github.com/fakiolinho/scupper/releases/latest). You also need **git**, and **Docker** for `scupper fix`.
+
 ## Quick start
 
-Download a binary for macOS or Linux from the [latest release](https://github.com/fakiolinho/scupper/releases/latest), put `scupper` on your `PATH`, then:
+Scan a local repository, or one by URL (Scupper clones it under `~/.scupper/remotes/`):
 
 ```bash
 scupper scan path/to/repo
+scupper scan https://github.com/acme/shop-api
 ```
 
-Or install it with cargo (Rust 1.90+): `cargo install --locked scupper`.
+It tells you what to do:
 
 ```text
-Scanned /work/shop-api
-  stack: PHP (laravel 10)
-  run:   scan-20261205-172045-fb9015  (2.1s; replay with `scupper replay scan-20261205-172045-fb9015`)
+  88 things look unused
 
-310 candidates
-                      A     B     C
-  method              0     2   260
-  property            6     0    29
-  enum_member         0     9     4
-  all                 6    11   293
-  A = no references found, B = one question first, C = keep
+    14  safe to remove   nothing refers to them, unchanged for a while
+    43  check first      probably unused: one question each (below)
+    31  keep             something still uses them: nothing to do
+
+  Next
+  1. scupper fix https://github.com/acme/shop-api
+     removes the 14 safe item(s) in a private copy, checks the code still builds and passes its
+     tests, and gives you patches to apply. Your repository isn't touched.
+  2. scupper report https://github.com/acme/shop-api --out dead-code.md
+     a report to review the 43 to check: each has its question.
 ```
+
+Then the counts by kind, and the items to act on, with clickable paths to each file.
+
+| Group | What it means | What to do |
+|---|---|---|
+| **Safe to remove** | No references of any kind, not framework-wired, unchanged for 30 days | Run `scupper fix`: it removes them and proves the code still works |
+| **Check first** | Probably unused, with one question (recently changed? an enum value stored in a database? a dependency a tool loads?) | Decide: delete it yourself, or add `@scupper-keep` above it |
+| **Keep** | Something still refers to it | Nothing |
+
+## Remove: `scupper fix`
 
 ```bash
-scupper report path/to/repo --out dead-code.md     # Markdown report for review
-scupper report --run scan-20261205-172045-fb9015   # report on a recorded scan, without rescanning
-scupper replay scan-20261205-172045-fb9015         # show a recorded scan again; nothing runs
-scupper fix path/to/repo                           # remove tier A, verified, in private clones
-scupper scan https://github.com/acme/shop-api      # any command also takes a git URL
-scupper engine analyse path/to/repo                # the engine on its own, as JSON
-scupper doctor                                     # check git and Docker
+scupper fix path/to/repo
 ```
 
-Useful `scan` options:
+1. **Plan:** the safe items are grouped into small change sets by area, at most 15 files and 300 lines each.
+2. **Edit:** each set is applied in its own clone. Whole files, declarations (with their docblocks and decorators) or `export` keywords are deleted, then the imports that only they used. Scupper proves each edited file is the original with text taken out.
+3. **Re-check:** the engine runs again. Nothing it removed may still be referenced, and nothing may fail to parse.
+4. **Verify:** in Docker, against the same checks on the untouched code. That means type check, build and tests for TS/JS; lint, `artisan` and PHPUnit or Pest, compared test by test, for PHP; compile and pytest for Python. A set passes if nothing that passed before fails now.
 
-- `--json`: every candidate, with its tier, the reasons and all the evidence.
-- `--tier A`: show one tier only.
-- `--kind method`: show one kind only.
-- `--limit 0`: show counts only.
+You get a patch and a ready-to-post pull request description per set, under `~/.scupper/fixes/<run>/`. A set that fails is split and retried, so one bad item doesn't block the rest.
 
-## Removing dead code: `scupper fix`
+| Option | |
+|---|---|
+| `--pr` | Open a pull request per verified set (pushes `scupper/<set>` to `origin`; needs the GitHub CLI) |
+| `--fixer` | Let the CI fixer (Claude) repair a set that fails: it can only restore items or delete lines that use removed code. **The only part that needs an API key** (`ANTHROPIC_API_KEY`) |
+| `--no-verify` | Skip Docker (edits are still deletion-only and re-checked) |
+| `--only <set>` | Rerun chosen sets |
 
-`scupper fix` scans again, then removes tier A candidates in small change sets:
+## Review: `scupper report`
 
-1. **Plan.** Candidates are grouped by language and area (the first two directories), at most 15 files and 300 lines per set, keeping each file's candidates together.
-2. **Edit.** Each set is applied in its own clone under `~/.scupper/fixes/<run>/`. The edit is deterministic and deletion-only: whole files, whole declarations (with their docblock, comments and decorators), or just an `export` keyword, plus imports the removal left unused. Scupper checks that the result is a strict subsequence of the original text, so nothing is ever added or rewritten.
-3. **Re-check.** The engine runs again on the edited clone: it must parse cleanly and no longer report the removed code.
-4. **Verify.** In Docker, against a baseline of the untouched code: install, then type check, build and tests (TS/JS); lint, `artisan` and PHPUnit or Pest (PHP); compile and pytest (Python). A set passes if every check that passed on the baseline still passes. A failing set can first go to the optional CI fixer (`--fixer`, Claude), which can only restore removed items or delete lines that use removed code; otherwise it's split in half and retried.
+```bash
+scupper report path/to/repo --style boxed        # in the terminal: every item, in tables
+scupper report path/to/repo --out dead-code.md   # Markdown, to share
+```
 
-Each set ends with a patch file and a pull request description (`prs/<set>.md`: what's removed and why, the checks before and after, replay and undo). Your repository is never written to. `--pr` opens a pull request per verified set (pushing `scupper/<set>` to `origin`, through the GitHub CLI); `--no-verify` skips Docker; `--only <set>` reruns chosen sets.
+Every item in its group, with where it is, when it last changed and why. For a repository given by URL, paths link to the file on GitHub, GitLab or Bitbucket at the scanned commit.
 
-## What it needs
+## Output
 
-- **To build:** Rust 1.90 or newer.
-- **To run:** git. Docker for `scupper fix` verification.
-- **Your project doesn't need anything installed.** Two things help: with `vendor/` present, PHP members that installed packages call by name (framework hooks, package options) are recognised; and git history makes tier A possible.
+- `--style plain|boxed`: aligned rows, or tables with borders.
+- `--color auto|always|never`: color and clickable paths, only on a terminal (and not with `NO_COLOR`).
+- `--json`: everything, with all the evidence, for scripts.
+- A live progress line shows each step while Scupper works.
 
-Scupper never writes to the repository it scans. Its journal and work directories live in `~/.scupper` (set `SCUPPER_HOME` to move them).
+## Keep something
 
-## Candidate kinds
+Add a comment right above it:
 
-| Kind | TS/JS | PHP | Python |
-|---|---|---|---|
-| `file` | unreachable files | unreachable files (unused classes) | unreachable modules |
-| `export`, `type` | unused exports and types, and exports only used in their own file | — | — |
-| `function`, `class`, `variable` | unused non-exported declarations | unused functions and classes in a used file | unused functions and classes |
-| `method`, `property`, `constant`, `enum_member` | unused class members | unused members and enum cases | unused methods |
-| `dependency`, `dev_dependency` | unused npm packages | unused Composer packages (needs `vendor/`) | unused PyPI packages (pyproject, requirements) |
+```php
+/** @scupper-keep called by the payment provider's webhook by name */
+public function handleRefund(array $payload): void
+```
 
-A candidate is what a detector reports, **not** proof that the code is safe to delete.
-
-## Tiers
-
-Scupper checks the evidence for each candidate and gives it a tier:
-
-| Tier | Meaning | What happens |
-|---|---|---|
-| **A** | No references of any kind, not framework-wired, older than 30 days | Removed by `scupper fix` |
-| **B** | Probably dead, but one question first (the reason says which) | Reported with the question; not removed |
-| **C** | Keep: something references it, or it isn't the kind of code we remove | Never touched |
-
-The checks:
-
-- **Text references:** the name searched across the repository's other files, the way code would name it. This is the "grep safety net" from Meta's SCARF. Docs, lockfiles and the candidate's own file don't count.
-- **Laravel:**
-  - routes in every style, including `'Controller@method'` under a group namespace;
-  - naming conventions (`boot*`, `scope*`, accessors, `$redirectTo`, `$casts`, ...);
-  - relationships;
-  - public properties used as Blade variables.
-- **Installed packages:** a member that something in `vendor/` uses by name, such as a framework hook or a package option.
-- **Tooling:** test files, tool configs and packages that tools load by name.
-- **Git history:** code changed in the last 30 days, or with uncommitted changes, is never tier A.
-- **Parse health:** if a file couldn't be parsed cleanly, candidates that depend on it don't go above tier B.
-
-## Configuration (optional)
-
-`scupper.toml` in the repository root:
+Or keep patterns in `scupper.toml`:
 
 ```toml
 [scan]
-min_age_days = 30                 # code changed more recently is never tier A
+min_age_days = 30                              # code changed more recently is never "safe to remove"
 
 [keep]
-symbols = ["App\\Legacy\\*", "src/sdk/**"]   # globs on the symbol or the file: always tier C
-marker = "@scupper-keep"          # a comment right above a declaration keeps it
+symbols = ["App\\Legacy\\*", "src/sdk/*"]      # always kept
+marker = "@scupper-keep"
+```
+
+## Commands
+
+```bash
+scupper scan [PATH|URL]      # what's unused, and what to do
+scupper report [PATH|URL]    # every item, for review (terminal, Markdown or JSON)
+scupper fix [PATH|URL]       # remove the safe items, verified, as patches (or --pr)
+scupper replay RUN_ID        # show a recorded scan again; nothing runs
+scupper engine analyse PATH  # the engine on its own, as JSON
+scupper doctor               # check git and Docker
 ```
 
 ## Development
@@ -138,11 +129,7 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 ```
 
-The workspace has two crates: `crates/scupper-engine` (the analysis engine, a library) and `crates/scupper` (the CLI: evidence, tiers, report, journal and fix).
-
-## Contributing
-
-False positives (live code in tier A) are the most valuable reports. See [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) for security problems.
+Two crates: `crates/scupper-engine` (the analysis engine, a library) and `crates/scupper` (the CLI). See [CONTRIBUTING.md](CONTRIBUTING.md). False positives (live code marked safe to remove) are the most valuable reports. Security problems go privately, see [SECURITY.md](SECURITY.md).
 
 ## License
 

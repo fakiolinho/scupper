@@ -1,6 +1,6 @@
 # Your first fix
 
-`scupper fix` removes tier A candidates. It never touches your repository: it works in private clones and ends with one patch per change set.
+`scupper fix` removes the items marked **safe to remove** (tier A). It never touches your repository: it works in private clones and ends with one patch per change set.
 
 ```bash
 scupper fix path/to/repo
@@ -10,22 +10,22 @@ scupper fix path/to/repo
 Fixed /work/shop-api at 3f2a91c0d4 (scan scan-20261205-174512-1a2b3c, run fix-20261205-174512-4d5e6f, 9m 12s)
   work: /home/you/.scupper/fixes/fix-20261205-174512-4d5e6f
 
-  ✔ php-app-http-1: verified (php php-lint, php artisan-boot)
-      14 removed; 8 files changed, 279 deletions(-)
-      patch: /home/you/.scupper/fixes/fix-20261205-174512-4d5e6f/patches/php-app-http-1.patch
+  ✔ php-app-http: verified (php artisan-boot, php artisan-routes, php php-lint, php test (8620 of 8672 tests))
+      3 removed; 3 files changed, 174 deletions(-)
+      patch: /home/you/.scupper/fixes/fix-20261205-174512-4d5e6f/patches/php-app-http.patch
+      pull request description: /home/you/.scupper/fixes/fix-20261205-174512-4d5e6f/prs/php-app-http.md
 
-  ✔ php-app-mail: verified (php php-lint, php artisan-boot)
-      4 removed; 4 files changed, 158 deletions(-)
-      patch: ...
+  ✖ php-resources-integrations: failed: php: 1 test(s) that passed before fail now: Tests\Unit\PackagesTest::...
+      1 removed; 1 file changed, 16 deletions(-)
 ```
 
 ## What happened
 
 1. **Scan.** A fresh scan of the current commit.
-2. **Plan.** Tier A candidates became change sets, by language and area: `php-app-http-1` is the first set of PHP code under `app/Http`.
+2. **Plan.** The safe items became change sets, by language and area: `php-app-http` is the PHP code under `app/Http`.
 3. **Edit.** Each set was applied in its own clone, as deletions only.
 4. **Re-check.** The engine ran again on each clone: no parse errors, and the removed code is gone from its results.
-5. **Verify.** Each clone was installed, linted, type-checked, built and tested in Docker, and compared with the same checks on the untouched code.
+5. **Verify.** Each clone was installed, linted, type-checked, built and tested in Docker (with a fresh MySQL or Postgres when the tests need one), and compared with the same checks on the untouched code, test by test. A set where a test that passed before now fails is held back: here, the removal of a method a platform calls by name.
 
 Read more in [Removal](../concepts/removal.md) and [Verification](../concepts/verification.md).
 
@@ -35,7 +35,7 @@ Review it, then apply it to a branch of your own:
 
 ```bash
 git switch -c remove-dead-http-code
-git apply ~/.scupper/fixes/fix-20261205-174512-4d5e6f/patches/php-app-http-1.patch
+git apply ~/.scupper/fixes/fix-20261205-174512-4d5e6f/patches/php-app-http.patch
 ```
 
 ## Options

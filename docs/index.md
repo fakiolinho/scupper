@@ -43,31 +43,39 @@ Scupper is free and open source (MIT). It's one Rust binary, with its own analys
 ## What it looks like
 
 ```bash
-scupper scan .            # candidates, with a tier each
-scupper report . --out dead-code.md
-scupper fix .             # remove tier A, verified, as patches
+scupper scan .                                  # what's unused, and what to do
+scupper scan https://github.com/acme/shop-api   # or a repository by URL
+scupper report . --style boxed                  # every item, for review
+scupper fix .                                   # remove the safe ones, verified, as patches
 ```
 
 ```text
-Scanned /work/shop-api
-  stack: PHP (8,412 files, 312,950 lines); laravel
-  run:   scan-20261205-172045-fb9015  (2.1s; replay with `scupper replay scan-20261205-172045-fb9015`)
+  ▄▀▀▀ ▄▀▀▀ █  █ █▀▀▄ █▀▀▄ █▀▀▀ █▀▀▄   v0.4.1
+   ▀▀▄ █    █  █ █▀▀  █▀▀  █▀▀  █▀█    dead code, removed with proof
+  ▀▀▀   ▀▀▀  ▀▀  ▀    ▀    ▀▀▀▀ ▀  ▀   https://fakiolinho.github.io/scupper/
 
-37 candidates
-                      A     B     C
-  file               12     3     0
-  method              6     9     2
-  all                23    12     2
-  A = no references found, B = one question first, C = keep
+✔ Analysed 3,674 files: 88 candidates (4.4s)
+✔ Checking evidence (88 of 88) (1.8s)
+
+  88 things look unused
+
+    14  safe to remove   nothing refers to them, unchanged for a while
+    43  check first      probably unused: one question each (below)
+    31  keep             something still uses them: nothing to do
+
+  Next
+  1. scupper fix .
+     removes the 14 safe item(s) in a private copy, checks the code still builds and passes
+     its tests, and gives you patches to apply. Your repository isn't touched.
 ```
 
 ## Why another dead-code tool?
 
 Detectors such as knip, vulture or PHPStan rules list candidates and stop. Turning a list into a merged change is the expensive part: someone has to check each one, delete it cleanly, fix what breaks and convince a reviewer. Scupper does that part, and keeps a record of how:
 
-- **Precision first.** Anything with a plausible reference stays out of tier A. On five production repositories, every tier A candidate was checked by hand and was dead.
+- **Precision first.** Anything with a plausible reference stays out of "safe to remove". On five production repositories, every item marked safe was checked by hand and was dead; verification still caught the one platform hook a test-only stub had hidden.
 - **Small changes.** At most 15 files and 300 lines per change set, grouped by area.
 - **A replayable record.** Every scan and fix is a [Jackline](https://github.com/fakiolinho/jackline) run: each step is a granted tool effect under a budget, journaled before and after it runs, and replayable offline.
 
 !!! info "Status"
-    Scupper is pre-1.0. `scan`, `report`, `replay` and `fix` (with `--pr` to open pull requests) work today; CI fixers and reviewer agents come next. See the [plan](PLAN.md).
+    Scupper is pre-1.0 (0.4). `scan`, `report`, `replay` and `fix` work today, on local repositories or by URL, with `--pr` to open pull requests and the optional CI fixer (`--fixer`). Independent reviewer agents and more languages (Ruby, Java, C, Rust) are next. See the [plan](PLAN.md) and the [changelog](https://github.com/fakiolinho/scupper/blob/main/CHANGELOG.md).

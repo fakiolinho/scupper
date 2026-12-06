@@ -1,6 +1,6 @@
 # Reporting a false positive
 
-A **false positive** is live code that Scupper put in tier A. That's the most important kind of bug, because tier A is what gets removed.
+A **false positive** is live code that Scupper marked **safe to remove** (tier A). That's the most important kind of bug, because tier A is what gets removed.
 
 ## First, keep it
 

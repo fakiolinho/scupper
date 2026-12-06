@@ -22,8 +22,8 @@ jobs:
           fetch-depth: 0   # history gives candidates their age; without it nothing is tier A
       - name: Install Scupper
         run: |
-          curl -sSL https://github.com/fakiolinho/scupper/releases/download/v0.3.0/scupper-v0.3.0-x86_64-unknown-linux-gnu.tar.gz | tar -xz
-          sudo mv scupper-v0.3.0-x86_64-unknown-linux-gnu/scupper /usr/local/bin/
+          curl -sSL https://github.com/fakiolinho/scupper/releases/download/v0.4.0/scupper-v0.4.0-x86_64-unknown-linux-gnu.tar.gz | tar -xz
+          sudo mv scupper-v0.4.0-x86_64-unknown-linux-gnu/scupper /usr/local/bin/
       - run: scupper report . --out dead-code.md
       - run: cat dead-code.md >> "$GITHUB_STEP_SUMMARY"
 ```

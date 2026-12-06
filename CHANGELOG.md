@@ -6,6 +6,10 @@ All notable changes to Scupper are listed here. The format follows [Keep a Chang
 
 ### Changed
 
+- **`scupper report` in a terminal is formatted**, like `scan`: the next steps, then every item in its group (safe to remove, check first, keep) with where, when it last changed and why, in tables that fit the width, with long questions wrapped instead of cut, `--style boxed` and clickable paths. Written to a file or piped, it's Markdown as before. `--format auto|text|md|json`.
+
+### Changed
+
 - **The banner spells SCUPPER** in half-block capitals, with the version, tagline and docs link beside it.
 
 ## [0.3.0] - 2026-12-06

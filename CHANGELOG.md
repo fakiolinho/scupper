@@ -4,6 +4,10 @@ All notable changes to Scupper are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-06
+
+Verification covers PostgreSQL test suites, and plugins for platforms that tests stub keep their hooks.
+
 ### Added
 
 - **PostgreSQL for PHP test suites.** Laravel suites on PostgreSQL get a fresh Postgres 16 (with pgvector and the contrib extensions) for every verification run, as MySQL suites already did.
@@ -66,6 +70,7 @@ The first release. Scupper finds dead code in TypeScript/JavaScript (Vue, Svelte
 - **Verification is only as strong as the project's checks.** A front end with no build, type-check or test script is re-checked by the engine only, and says so.
 - **Languages:** TypeScript/JavaScript, PHP and Python. Ruby, Java, C and Rust are planned.
 
-[Unreleased]: https://github.com/fakiolinho/scupper/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/fakiolinho/scupper/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/fakiolinho/scupper/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/fakiolinho/scupper/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/fakiolinho/scupper/releases/tag/v0.1.0

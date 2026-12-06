@@ -4,6 +4,12 @@ All notable changes to Scupper are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-06
+
+### Fixed
+
+- **The banner comes first**: `scan`, `report` and `fix` show it before they start working, not after the progress steps.
+
 ## [0.4.0] - 2026-12-06
 
 A readable report in the terminal, and the full SCUPPER wordmark.
@@ -79,7 +85,8 @@ The first release. Scupper finds dead code in TypeScript/JavaScript (Vue, Svelte
 - **Verification is only as strong as the project's checks.** A front end with no build, type-check or test script is re-checked by the engine only, and says so.
 - **Languages:** TypeScript/JavaScript, PHP and Python. Ruby, Java, C and Rust are planned.
 
-[Unreleased]: https://github.com/fakiolinho/scupper/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/fakiolinho/scupper/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/fakiolinho/scupper/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/fakiolinho/scupper/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/fakiolinho/scupper/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/fakiolinho/scupper/compare/v0.1.0...v0.2.0

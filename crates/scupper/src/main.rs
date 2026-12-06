@@ -278,6 +278,20 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         return Err(format!("no journal at {}", journal.display()));
     }
     let st = ui::Style::detect(cli.color, cli.style);
+    // The banner first, before any progress, for output a person reads (not JSON or Markdown).
+    let human = match &cli.command {
+        Command::Scan { show, .. } | Command::Replay { show, .. } => !show.json,
+        Command::Report { format, out, .. } => {
+            matches!(format, Format::Text) || (matches!(format, Format::Auto) && out.is_none())
+        }
+        Command::Fix { json, .. } => !json,
+        _ => false,
+    };
+    if st.color && human {
+        use std::io::Write;
+        println!("{}", st.banner(ui::DOCS));
+        let _ = std::io::stdout().flush();
+    }
     match cli.command {
         Command::Scan { path, show } => {
             let (dir, links, source) = open(&path)?;

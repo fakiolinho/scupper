@@ -509,14 +509,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "jackline-budget"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4973d84cb013bfc5ff93b5d8cd330e7d5a41e98ed343fc9d6c27d2cae93592c"
+dependencies = [
+ "serde",
+ "thiserror",
+]
+
+[[package]]
 name = "jackline-core"
 version = "0.1.0-alpha.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0a9f921b3b2db8f6c750b6365a4a2301b1df69712a0df2707e19e9491b2c387f"
 dependencies = [
  "blake3",
- "jackline-budget",
- "jackline-policy",
+ "jackline-budget 0.1.0-alpha.2",
+ "jackline-policy 0.1.0-alpha.2",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "jackline-core"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8609e6a67ccb66ec81b4fb8837f5dc7f5ccbcb73d92b2efa5cea803c4f3314e3"
+dependencies = [
+ "blake3",
+ "jackline-budget 0.5.1",
+ "jackline-policy 0.5.1",
  "serde",
  "serde_json",
  "thiserror",
@@ -528,7 +552,7 @@ version = "0.1.0-alpha.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5791031fb269b2a12fea59839a5c15893f649e139472de6b05e5028a3ed287b4"
 dependencies = [
- "jackline-core",
+ "jackline-core 0.1.0-alpha.2",
  "rusqlite",
  "serde_json",
 ]
@@ -538,6 +562,16 @@ name = "jackline-policy"
 version = "0.1.0-alpha.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "42f28e58b4779cb3150d909afe4cbbdd30862fb4dcac40282d8fac587d493a66"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "jackline-policy"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b47516681f10fb2f3c1bdaead23f67281b5fb3c9c6e3d338fadab8a80ae83679"
 dependencies = [
  "serde",
  "serde_json",
@@ -786,10 +820,10 @@ name = "scupper"
 version = "0.4.1"
 dependencies = [
  "clap",
- "jackline-budget",
- "jackline-core",
+ "jackline-budget 0.1.0-alpha.2",
+ "jackline-core 0.5.1",
  "jackline-journal",
- "jackline-policy",
+ "jackline-policy 0.1.0-alpha.2",
  "regex",
  "scupper-engine",
  "serde",

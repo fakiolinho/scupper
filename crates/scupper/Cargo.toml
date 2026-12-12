@@ -17,7 +17,7 @@ path = "src/main.rs"
 
 [dependencies]
 scupper-engine.workspace = true
-jackline-core = "=0.1.0-alpha.2"
+jackline-core = "=0.5.1"
 jackline-journal = "=0.1.0-alpha.2"
 jackline-budget = "=0.1.0-alpha.2"
 jackline-policy = "=0.1.0-alpha.2"

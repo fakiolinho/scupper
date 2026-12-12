@@ -20,7 +20,7 @@ scupper-engine.workspace = true
 jackline-core = "=0.1.0-alpha.2"
 jackline-journal = "=0.1.0-alpha.2"
 jackline-budget = "=0.1.0-alpha.2"
-jackline-policy = "=0.1.0-alpha.2"
+jackline-policy = "=0.5.1"
 clap = { version = "4", features = ["derive"] }
 regex = "1"
 serde = { version = "1", features = ["derive"] }

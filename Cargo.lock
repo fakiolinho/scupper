@@ -516,7 +516,7 @@ checksum = "0a9f921b3b2db8f6c750b6365a4a2301b1df69712a0df2707e19e9491b2c387f"
 dependencies = [
  "blake3",
  "jackline-budget",
- "jackline-policy",
+ "jackline-policy 0.1.0-alpha.2",
  "serde",
  "serde_json",
  "thiserror",
@@ -538,6 +538,16 @@ name = "jackline-policy"
 version = "0.1.0-alpha.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "42f28e58b4779cb3150d909afe4cbbdd30862fb4dcac40282d8fac587d493a66"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "jackline-policy"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b47516681f10fb2f3c1bdaead23f67281b5fb3c9c6e3d338fadab8a80ae83679"
 dependencies = [
  "serde",
  "serde_json",
@@ -789,7 +799,7 @@ dependencies = [
  "jackline-budget",
  "jackline-core",
  "jackline-journal",
- "jackline-policy",
+ "jackline-policy 0.5.1",
  "regex",
  "scupper-engine",
  "serde",

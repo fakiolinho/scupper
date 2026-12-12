@@ -509,13 +509,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "jackline-budget"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4973d84cb013bfc5ff93b5d8cd330e7d5a41e98ed343fc9d6c27d2cae93592c"
+dependencies = [
+ "serde",
+ "thiserror",
+]
+
+[[package]]
 name = "jackline-core"
 version = "0.1.0-alpha.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0a9f921b3b2db8f6c750b6365a4a2301b1df69712a0df2707e19e9491b2c387f"
 dependencies = [
  "blake3",
- "jackline-budget",
+ "jackline-budget 0.1.0-alpha.2",
  "jackline-policy",
  "serde",
  "serde_json",
@@ -786,7 +796,7 @@ name = "scupper"
 version = "0.4.1"
 dependencies = [
  "clap",
- "jackline-budget",
+ "jackline-budget 0.5.1",
  "jackline-core",
  "jackline-journal",
  "jackline-policy",

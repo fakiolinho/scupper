@@ -51,7 +51,7 @@ jobs:
           mkdir "$name"
           cp "target/${{ matrix.target }}/release/scupper" LICENSE README.md "$name/"
           tar -czf "$name.tar.gz" "$name"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: scupper-${{ matrix.target }}
           path: scupper-*.tar.gz
@@ -65,7 +65,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
